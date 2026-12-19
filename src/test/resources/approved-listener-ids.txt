@@ -1,0 +1,10 @@
+dev.nothingthrew.case5_aftercommit.broken.AuditOnOrderPlaced.on(dev.nothingthrew.case5_aftercommit.broken.OrderService$OrderPlaced)
+dev.nothingthrew.case5_aftercommit.fixed.AuditOnOrderPlaced.on(dev.nothingthrew.case5_aftercommit.fixed.OrderService$OrderPlaced)
+dev.nothingthrew.case5_aftercommit.flushed.AuditOnOrderPlaced.on(dev.nothingthrew.case5_aftercommit.flushed.OrderService$OrderPlaced)
+dev.nothingthrew.case5_aftercommit.jdbc.AuditOnOrderPlaced.on(dev.nothingthrew.case5_aftercommit.jdbc.OrderService$OrderPlaced)
+dev.nothingthrew.case6_notransaction.NotifyWarehouse.on(dev.nothingthrew.case6_notransaction.OrderImporter$OrderImported)
+dev.nothingthrew.case6_notransaction.SendConfirmationEmail.on(dev.nothingthrew.case6_notransaction.OrderImporter$OrderImported)
+dev.nothingthrew.case6_notransaction.loud.SendConfirmationEmail.on(dev.nothingthrew.case6_notransaction.loud.OrderImporter$OrderImported)
+dev.nothingthrew.case8_modulith.ReserveStock.on(dev.nothingthrew.case8_modulith.OrderCompletion$OrderCompleted)
+dev.nothingthrew.case9_renames.NotifyCustomer.on(dev.nothingthrew.case9_renames.Shipping$OrderShipped)
+notify-courier-on-order-shipped
