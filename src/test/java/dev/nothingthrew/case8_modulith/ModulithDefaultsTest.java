@@ -48,7 +48,7 @@ class ModulithDefaultsTest {
     void successfulListenerCompletesThePublicationAndTheRowStaysInTheTable() {
         completion.complete(1);
 
-        await().untilAsserted(() -> assertThat(status()).isEqualTo("COMPLETED"));
+        awaitStatus("COMPLETED");
         assertThat(Publications.ofReserveStock(jdbc)).isEqualTo(new Row("COMPLETED", 1, true));
         assertThat(warehouse.reserved()).containsExactly(1L);
     }
@@ -59,18 +59,18 @@ class ModulithDefaultsTest {
 
         completion.complete(1);   // nothing throws
 
-        await().untilAsserted(() -> assertThat(status()).isEqualTo("FAILED"));
+        awaitStatus("FAILED");
         assertThat(Publications.ofReserveStock(jdbc)).isEqualTo(new Row("FAILED", 1, false));
         assertThat(output)
-                .contains("failed with message warehouse is down. Leaving event publication uncompleted.")
-                .contains("Unexpected exception occurred invoking async method");
+                .containsPattern("INFO .* failed with message warehouse is down. Leaving event publication uncompleted.")
+                .containsPattern("ERROR .* Unexpected exception occurred invoking async method");
     }
 
     @Test
     void nothingRetriesTheFailedPublicationByDefault() throws InterruptedException {
         warehouse.goDown();
         completion.complete(1);
-        await().untilAsserted(() -> assertThat(status()).isEqualTo("FAILED"));
+        awaitStatus("FAILED");
         warehouse.comeBackUp();
 
         Thread.sleep(3_000);   // the warehouse is back, and nobody calls it again
@@ -83,7 +83,7 @@ class ModulithDefaultsTest {
     void hangingListenerStaysInProcessingByDefault() throws InterruptedException {
         warehouse.hang();
         completion.complete(1);
-        await().untilAsserted(() -> assertThat(status()).isEqualTo("PROCESSING"));
+        awaitStatus("PROCESSING");
 
         Thread.sleep(3_000);   // no staleness monitor by default: nobody marks it as failed
 
@@ -94,12 +94,12 @@ class ModulithDefaultsTest {
     void resubmitRunsTheFailedListenerAgainAndCompletesThePublication() {
         warehouse.goDown();
         completion.complete(1);
-        await().untilAsserted(() -> assertThat(status()).isEqualTo("FAILED"));
+        awaitStatus("FAILED");
         warehouse.comeBackUp();
 
         failedPublications.resubmit(ResubmissionOptions.defaults());
 
-        await().untilAsserted(() -> assertThat(status()).isEqualTo("COMPLETED"));
+        awaitStatus("COMPLETED");
         assertThat(Publications.ofReserveStock(jdbc)).isEqualTo(new Row("COMPLETED", 2, true));
         assertThat(warehouse.reserved()).containsExactly(1L);
     }
@@ -108,13 +108,12 @@ class ModulithDefaultsTest {
     void resubmitWhileTheListenerStillFailsLeavesItFailedHoweverOftenYouTry() {
         warehouse.goDown();
         completion.complete(1);
-        await().untilAsserted(() -> assertThat(status()).isEqualTo("FAILED"));
+        awaitStatus("FAILED");
 
         for (int attempt = 2; attempt <= 4; attempt++) {
             int expectedAttempts = attempt;
             failedPublications.resubmit(ResubmissionOptions.defaults());
-            await().untilAsserted(() -> assertThat(Publications.ofReserveStock(jdbc))
-                    .isEqualTo(new Row("FAILED", expectedAttempts, false)));
+            awaitRow(new Row("FAILED", expectedAttempts, false));
         }
 
         assertThat(warehouse.calls()).hasSize(4);   // no abandon policy by default: it never gives up
@@ -129,6 +128,16 @@ class ModulithDefaultsTest {
                 Integer.class);
 
         assertThat(length).isEqualTo(255);   // the reference schema declares this column as TEXT
+    }
+
+    private void awaitRow(Row expected) {
+        await()
+                .untilAsserted(() -> assertThat(Publications.ofReserveStock(jdbc)).isEqualTo(expected));
+    }
+
+    private void awaitStatus(String expected) {
+        await()
+                .untilAsserted(() -> assertThat(status()).isEqualTo(expected));
     }
 
     private String status() {

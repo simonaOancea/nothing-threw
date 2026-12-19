@@ -60,8 +60,7 @@ class AfterCommitWriteTest {
         assertThat(count("orders")).isEqualTo(1);
         assertThat(count("audit_log")).isZero();
         assertThat(output)
-                .contains("ERROR")
-                .contains("TransactionSynchronization.afterCompletion threw exception")
+                .containsPattern("ERROR .* TransactionSynchronization.afterCompletion threw exception")
                 .contains("InvalidDataAccessApiUsageException: No active transaction");
     }
 

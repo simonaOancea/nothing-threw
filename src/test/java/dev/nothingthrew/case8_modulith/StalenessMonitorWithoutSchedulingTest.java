@@ -45,11 +45,16 @@ class StalenessMonitorWithoutSchedulingTest {
     void withoutSchedulingTheStalenessPropertiesDoNothing() throws InterruptedException {
         warehouse.hang();
         completion.complete(1);
-        await().untilAsserted(() -> assertThat(status()).isEqualTo("PROCESSING"));
+        awaitStatus("PROCESSING");
 
         Thread.sleep(4_000);   // four check intervals, four times the staleness limit
 
         assertThat(status()).isEqualTo("PROCESSING");
+    }
+
+    private void awaitStatus(String expected) {
+        await()
+                .untilAsserted(() -> assertThat(status()).isEqualTo(expected));
     }
 
     private String status() {

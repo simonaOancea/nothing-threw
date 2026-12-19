@@ -51,9 +51,14 @@ class StalenessMonitorWithOwnSchedulingTest {
     void withEnableSchedulingTheStalenessMonitorRunsAgain() {
         warehouse.hang();
         completion.complete(1);
-        await().untilAsserted(() -> assertThat(status()).isEqualTo("PROCESSING"));
+        awaitStatus("PROCESSING");
 
-        await().untilAsserted(() -> assertThat(status()).isEqualTo("FAILED"));
+        awaitStatus("FAILED");
+    }
+
+    private void awaitStatus(String expected) {
+        await()
+                .untilAsserted(() -> assertThat(status()).isEqualTo(expected));
     }
 
     private String status() {

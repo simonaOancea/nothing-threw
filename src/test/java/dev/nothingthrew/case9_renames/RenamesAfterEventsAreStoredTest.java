@@ -53,7 +53,7 @@ class RenamesAfterEventsAreStoredTest {
     void storedPublicationNamesTheListenerMethodAndTheEventClassAndTheEventFields() {
         shipping.ship(7, "TRK-7");
 
-        await().untilAsserted(() -> assertThat(notifications.all()).hasSize(2));
+        awaitNotifications(2);
         Map<String, Object> row = jdbc.queryForMap(
                 "select listener_id, event_type, serialized_event from event_publication where listener_id like '%NotifyCustomer%'");
         assertThat(row)
@@ -68,7 +68,8 @@ class RenamesAfterEventsAreStoredTest {
 
         failedPublications.resubmit(ResubmissionOptions.defaults());   // nothing throws
 
-        await().untilAsserted(() -> assertThat(statuses()).containsExactly("COMPLETED"));
+        await()
+                .untilAsserted(() -> assertThat(statuses()).containsExactly("COMPLETED"));
         assertThat(notifications.all()).containsExactly("Order 7 shipped, tracking code null");
     }
 
@@ -83,8 +84,8 @@ class RenamesAfterEventsAreStoredTest {
         assertThat(statuses()).containsExactly("FAILED");
         assertThat(notifications.all()).isEmpty();
         assertThat(output)
-                .contains("ERROR")
-                .contains("Listener " + idBeforeTheRename + " not found! Skipping invocation and leaving event publication");
+                .containsPattern("ERROR .* Listener .*NotifyCustomer.onOrderShipped.* not found! "
+                        + "Skipping invocation and leaving event publication");
     }
 
     @Test
@@ -105,9 +106,14 @@ class RenamesAfterEventsAreStoredTest {
     void listenerWithAnIdOfItsOwnIsStoredUnderThatId() {
         shipping.ship(7, "TRK-7");
 
-        await().untilAsserted(() -> assertThat(notifications.all()).hasSize(2));
+        awaitNotifications(2);
         assertThat(jdbc.queryForList("select listener_id from event_publication", String.class))
                 .contains("notify-courier-on-order-shipped");
+    }
+
+    private void awaitNotifications(int expected) {
+        await()
+                .untilAsserted(() -> assertThat(notifications.all()).hasSize(expected));
     }
 
     private void storeFailedPublication(String listenerId, String eventType, String json) {

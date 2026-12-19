@@ -2,6 +2,7 @@ package dev.nothingthrew.case6_notransaction;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
@@ -68,7 +69,9 @@ class NoTransactionNoListenerTest {
     void sameEventPublishedInsideATransactionReachesTheListener() {
         Order order = importer.importOrderInTransaction("Ada", 100);
 
-        assertThat(mailbox.sent()).contains("confirmation for order " + order.getId());
+        assertThat(mailbox.sent()).containsExactlyInAnyOrder(
+                "confirmation for order " + order.getId(),
+                "warehouse note for order " + order.getId());
     }
 
     @Test
@@ -95,9 +98,8 @@ class NoTransactionNoListenerTest {
         importer.importOrder("Ada", 100);
 
         assertThat(springListenerLog.list)
-                .filteredOn(line -> line.getFormattedMessage().startsWith("No transaction is active - skipping"))
-                .singleElement()
-                .satisfies(line -> assertThat(line.getLevel()).isEqualTo(Level.DEBUG));
+                .extracting(ILoggingEvent::getLevel, NoTransactionNoListenerTest::firstWords)
+                .containsExactly(tuple(Level.DEBUG, "No transaction is active - skipping"));
     }
 
     // --- Ways to make it loud ---
@@ -126,6 +128,12 @@ class NoTransactionNoListenerTest {
         Order order = importerWithStrictListener.importOrderInTransaction("Ada", 100);
 
         assertThat(mailbox.sent()).containsExactly("confirmation for order " + order.getId());
+    }
+
+    private static String firstWords(ILoggingEvent line) {
+        return line
+                .getFormattedMessage()
+                .substring(0, "No transaction is active - skipping".length());
     }
 
     private int orderRows() {

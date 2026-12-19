@@ -40,7 +40,8 @@ class RepublishOnRestartTest {
         try (ConfigurableApplicationContext restarted = startApplication()) {
             Thread.sleep(2_000);
 
-            assertThat(restarted.getBean(Warehouse.class).calls()).isEmpty();
+            Warehouse warehouse = restarted.getBean(Warehouse.class);
+            assertThat(warehouse.calls()).isEmpty();
             assertThat(status(restarted)).isEqualTo("FAILED");
         }
     }
@@ -52,17 +53,23 @@ class RepublishOnRestartTest {
         try (ConfigurableApplicationContext restarted = startApplication(
                 "spring.modulith.events.republish-outstanding-events-on-restart=true")) {
 
-            await().untilAsserted(() -> assertThat(status(restarted)).isEqualTo("COMPLETED"));
-            assertThat(restarted.getBean(Warehouse.class).reserved()).containsExactly(1L);
+            awaitStatus(restarted, "COMPLETED");
+            Warehouse warehouse = restarted.getBean(Warehouse.class);
+            assertThat(warehouse.reserved()).containsExactly(1L);
         }
     }
 
     private void leaveOneFailedPublicationBehind() {
         try (ConfigurableApplicationContext firstRun = startApplication()) {
-            firstRun.getBean(JdbcTemplate.class).update("delete from event_publication");
-            firstRun.getBean(Warehouse.class).goDown();
-            firstRun.getBean(OrderCompletion.class).complete(1);
-            await().untilAsserted(() -> assertThat(status(firstRun)).isEqualTo("FAILED"));
+            JdbcTemplate jdbc = firstRun.getBean(JdbcTemplate.class);
+            Warehouse warehouse = firstRun.getBean(Warehouse.class);
+            OrderCompletion completion = firstRun.getBean(OrderCompletion.class);
+            jdbc.update("delete from event_publication");
+            warehouse.goDown();
+
+            completion.complete(1);
+
+            awaitStatus(firstRun, "FAILED");
         }
     }
 
@@ -75,6 +82,11 @@ class RepublishOnRestartTest {
                         "server.port=0")
                 .properties(extraProperties)
                 .run();
+    }
+
+    private void awaitStatus(ConfigurableApplicationContext application, String expected) {
+        await()
+                .untilAsserted(() -> assertThat(status(application)).isEqualTo(expected));
     }
 
     private String status(ConfigurableApplicationContext application) {

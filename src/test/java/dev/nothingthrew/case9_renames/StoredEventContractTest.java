@@ -46,14 +46,17 @@ class StoredEventContractTest {
 
     @Test
     void strictReaderRejectsThePayloadStoredBeforeTheRename() {
-        assertThatThrownBy(() -> strict().readValue(stored("order-shipped.before-rename.json"), OrderShipped.class))
+        JsonMapper strict = strict();
+
+        assertThatThrownBy(() -> strict.readValue(stored("order-shipped.before-rename.json"), OrderShipped.class))
                 .isInstanceOf(UnrecognizedPropertyException.class)
                 .hasMessageContaining("trackingNumber");
     }
 
     @Test
     void strictReaderAcceptsThePayloadStoredByTodaysCode() {
-        OrderShipped event = strict().readValue(stored("order-shipped.json"), OrderShipped.class);
+        OrderShipped event = strict()
+                .readValue(stored("order-shipped.json"), OrderShipped.class);
 
         assertThat(event).isEqualTo(new OrderShipped(7, "TRK-7"));
     }
@@ -80,12 +83,13 @@ class StoredEventContractTest {
                         + "values (?, ?, ?, ?, now(), 'FAILED', 1)",
                 UUID.randomUUID(), idBeforeTheRename, RenamesAfterEventsAreStoredTest.EVENT_TYPE, "{\"orderId\":7}");
 
+        List<String> todaysListeners = listenerIds();
         List<String> orphans = jdbc
                 .queryForList(
                         "select distinct listener_id from event_publication where completion_date is null",
                         String.class)
                 .stream()
-                .filter(id -> !listenerIds().contains(id))
+                .filter(id -> !todaysListeners.contains(id))
                 .toList();
 
         assertThat(orphans).containsExactly(idBeforeTheRename);
@@ -112,7 +116,8 @@ class StoredEventContractTest {
 
     private String stored(String file) {
         try {
-            return new ClassPathResource("stored-events/" + file).getContentAsString(StandardCharsets.UTF_8);
+            return new ClassPathResource("stored-events/" + file)
+                    .getContentAsString(StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new IllegalStateException(e);
         }

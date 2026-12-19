@@ -48,9 +48,9 @@ class StalenessMonitorTest {
     void stalenessMonitorMarksAHangingPublicationAsFailed() {
         warehouse.hang();
         completion.complete(1);
-        await().untilAsserted(() -> assertThat(status()).isEqualTo("PROCESSING"));
+        awaitStatus("PROCESSING");
 
-        await().untilAsserted(() -> assertThat(status()).isEqualTo("FAILED"));
+        awaitStatus("FAILED");
 
         assertThat(warehouse.reserved()).isEmpty();   // the listener has not finished, it is still hanging
     }
@@ -60,14 +60,20 @@ class StalenessMonitorTest {
     void afterTheMonitorMarkedItFailedResubmitRunsTheListenerASecondTime() {
         warehouse.hang();
         completion.complete(1);
-        await().untilAsserted(() -> assertThat(status()).isEqualTo("FAILED"));
+        awaitStatus("FAILED");
 
         failedPublications.resubmit(ResubmissionOptions.defaults());
-        await().untilAsserted(() -> assertThat(warehouse.calls()).hasSize(2));
+        await()
+                .untilAsserted(() -> assertThat(warehouse.calls()).hasSize(2));
         warehouse.stopHanging();
 
-        await().untilAsserted(() -> assertThat(status()).isEqualTo("COMPLETED"));
+        awaitStatus("COMPLETED");
         assertThat(warehouse.reserved()).containsExactly(1L, 1L);   // the hanging call and the resubmitted one
+    }
+
+    private void awaitStatus(String expected) {
+        await()
+                .untilAsserted(() -> assertThat(status()).isEqualTo(expected));
     }
 
     private String status() {

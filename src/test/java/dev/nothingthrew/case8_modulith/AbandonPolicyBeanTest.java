@@ -51,7 +51,11 @@ class AbandonPolicyBeanTest {
 
         completion.complete(1);
 
-        await().untilAsserted(() -> assertThat(Publications.ofReserveStock(jdbc))
-                .isEqualTo(new Row("ABANDONED", 1, true)));
+        awaitRow(new Row("ABANDONED", 1, true));
+    }
+
+    private void awaitRow(Row expected) {
+        await()
+                .untilAsserted(() -> assertThat(Publications.ofReserveStock(jdbc)).isEqualTo(expected));
     }
 }

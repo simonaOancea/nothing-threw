@@ -44,16 +44,13 @@ class AbandonAfterAttemptsTest {
     void withAbandonAfterTwoAttemptsThePublicationIsAbandonedOnItsThirdFailure() throws InterruptedException {
         warehouse.goDown();
         completion.complete(1);
-        await().untilAsserted(() -> assertThat(Publications.ofReserveStock(jdbc))
-                .isEqualTo(new Row("FAILED", 1, false)));
+        awaitRow(new Row("FAILED", 1, false));
 
         failedPublications.resubmit(ResubmissionOptions.defaults());
-        await().untilAsserted(() -> assertThat(Publications.ofReserveStock(jdbc))
-                .isEqualTo(new Row("FAILED", 2, false)));   // two attempts, and not abandoned yet
+        awaitRow(new Row("FAILED", 2, false));   // two attempts, and not abandoned yet
 
         failedPublications.resubmit(ResubmissionOptions.defaults());
-        await().untilAsserted(() -> assertThat(Publications.ofReserveStock(jdbc))
-                .isEqualTo(new Row("ABANDONED", 3, true)));
+        awaitRow(new Row("ABANDONED", 3, true));
 
         warehouse.comeBackUp();
         failedPublications.resubmit(ResubmissionOptions.defaults());
@@ -61,5 +58,10 @@ class AbandonAfterAttemptsTest {
 
         assertThat(warehouse.calls()).hasSize(3);   // the warehouse is back, but this order is never tried again
         assertThat(abandonedPublications.findAll()).hasSize(1);
+    }
+
+    private void awaitRow(Row expected) {
+        await()
+                .untilAsserted(() -> assertThat(Publications.ofReserveStock(jdbc)).isEqualTo(expected));
     }
 }
