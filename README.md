@@ -1,6 +1,6 @@
 # nothing-threw
 
-Nine situations in a Spring Boot application where something goes wrong and no exception reaches the caller.
+Situations in a Spring Boot application where something goes wrong and no exception reaches the caller. Cases 1 to 9 are the original nine. Cases 10 to 29 were added on the `more-cases` branch on 20 December 2026.
 
 Each one is a claim, not a fact. Every claim is checked by tests that run against a real PostgreSQL and read the database directly. Where a claim did not hold, the test asserts what happened instead, and the README says so.
 
@@ -19,6 +19,7 @@ Looked up on start.spring.io and Maven Central on 19 December 2026. All are the 
 - PostgreSQL JDBC driver 42.7.15
 - PostgreSQL 17 (`postgres:17-alpine`), started by Testcontainers 2.0.5
 - JUnit 6.1.3, Jackson 3.1.9
+- Hibernate Validator 9.1.6.Final and Spring Boot's cache starter, added for cases 19 to 22 (`spring-boot-starter-validation`, `spring-boot-starter-cache`)
 - Maven, through the wrapper
 
 ## How to run the tests
@@ -29,7 +30,7 @@ Docker has to be running. Then:
 ./mvnw test
 ```
 
-That runs 86 tests in about a minute and a half. Each Spring test context gets its own PostgreSQL container on a random host port, so port 5432 on your machine stays free.
+That runs 187 tests in about a minute and a half (86 of them belong to cases 1 to 9). Each Spring test context gets its own PostgreSQL container on a random host port, so port 5432 on your machine stays free.
 
 ## How the code is laid out
 
@@ -37,6 +38,12 @@ That runs 86 tests in about a minute and a half. Each Spring test context gets i
 - `src/main/java/dev/nothingthrew/caseN_…` holds the production code of one case. Each package can be read on its own.
 - `src/test/java/dev/nothingthrew/caseN_…` holds the tests of that case.
 - Tests never check a result through the same persistence context. They read the row with `JdbcTemplate`, outside any transaction.
+
+Three conventions were added with cases 10 to 29:
+
+- **Switches.** A class such as `case11_async/AsyncSwitchedOn.java` carries one `@Enable…` annotation and is deliberately not a `@Configuration`. Component scanning does not pick it up, so the other cases run without it. A test adds it with `@Import`.
+- **Beans that would disturb other cases.** Scheduled jobs (case 13) and new transactional event listeners (cases 14, 26 and 29) are not `@Component`s either. A scheduled job would run in every other case's tests, and case 9 keeps a checked-in list of every transactional listener. Their own tests add them with `@Import`. On a slide they would be ordinary `@Component`s.
+- **Leads that were dropped.** `leads_dropped` holds tests for leads that were checked and not kept as cases.
 
 There are two test setups:
 
@@ -58,6 +65,26 @@ There are two test setups:
 | 7. Tests that roll back hide commit-time behaviour | partly | Green while wrong: `RollbackTestHidesTheReadOnlyBugTest.naturalRollbackTestIsGreen_theRenameLooksLikeItWorks` | For that test, an explicit flush and committing the test transaction do **not** make it fail. Only running without the test transaction does. Flush and commit do work for the constraint scenario from Spring's reference (`RollbackTestHidesTheConstraintViolationTest`). | A setting you wrote (`@Transactional` on the test). It overrides the service's setting, and it rolls back by framework default. |
 | 8. Spring Modulith: a failing listener | yes | `ModulithDefaultsTest.failingListenerLeavesAFailedPublicationWhileTheCallerSeesNothing`, `nothingRetriesTheFailedPublicationByDefault` | You switch on what you need: `FailedEventPublications.resubmit(…)`, the staleness monitor, republish on restart, an abandon policy. One test class each. | A framework default. The reference documents it as a design choice. |
 | 9. Renames after events are stored | yes | `RenamesAfterEventsAreStoredTest` (field, listener method, event class) | Catch it before production: `StoredEventContractTest`. Rename-proof listener id: `@ApplicationModuleListener(id = "…")`. | A consequence of your own design: stored rows hold class, method and field names. |
+| 10. A RestClient chain that stops at `retrieve()` | yes | `RetrieveAloneSendsNothingTest.chainThatStopsAtRetrieveNeverSendsTheRequest` | Fix: a terminal operation, `.toBodilessEntity()` (`sameChainWithATerminalOperationSendsIt`). Loud: nothing at runtime. `retrieve()` carries `@CheckReturnValue` for tools that read it (not tested). | A framework default: the request is only described until something asks for the response. |
+| 11. A failure in an `@Async` method | yes | `AsyncFailureTest.failureInAnAsyncVoidMethodNeverReachesTheCallerAndIsOnlyLogged`, `failureInAnAsyncMethodThatReturnsAFutureIsNotEvenLoggedWhenNobodyReadsTheFuture` | Loud for `void` methods: an `AsyncUncaughtExceptionHandler` of your own (`AsyncFailureWithOwnHandlerTest`). It is never called for a method that returns a `Future`. | A consequence of your own design (another thread). Where the failure goes is a framework default. |
+| 12. Queued `@Async` work at shutdown | partly | Not dropped by default: `QueuedAsyncWorkAtShutdownTest.byDefaultTheQueuedMailsAreStillSentWhileTheApplicationShutsDown`. Dropped when the queue outlasts the shutdown phase: `whenTheQueueOutlastsTheShutdownPhaseTheRestIsInterruptedOrNeverStarted` | `spring.task.execution.shutdown.await-termination=true` with a period (`withAwaitTerminationTheSameQueueIsSentInFull`) | A framework default: a 30-second shutdown phase, then the queue is cleared. |
+| 13. One stuck scheduled job stops the others | yes | `OneStuckJobTest.whileOneJobHangsNoOtherScheduledJobRunsAndNothingIsLogged` | Fix: `spring.task.scheduling.pool.size=2` (`OneStuckJobWithTwoThreadsTest`). Loud: nothing tried here. | A framework default: one scheduler thread. |
+| 14. A failing after-commit listener | yes | `FailingListenerTest.failingAfterCommitListenerNeverReachesTheCallerAndIsOnlyLogged` | Loud: `@EventListener` or `phase = BEFORE_COMMIT`, which also roll the order back. Recorded: Spring Modulith's registry leaves a `FAILED` row (`FailingListenerWithModulithRegistryTest`). | A framework default that you opted into by choosing the listener type. |
+| 15. Open-in-view writes a change nobody saved | yes | `OpenInViewOverHttpTest.getRequestThatOnlyShowsACardOverwritesTheNameInTheDatabase` | Fix: `spring.jpa.open-in-view=false` (`WithoutOpenInViewOverHttpTest`). Loud: nothing. One WARN line at startup. | A framework default: `spring.jpa.open-in-view` is on. |
+| 16. A bulk update against a loaded entity | yes | `BulkUpdateTest.changingTheCustomerLoadedBeforeTheBulkUpdateWritesTheOldCounterBack` | Fix: bulk update first, load after. `clearAutomatically = true` moves the loss to the other change (`withClearAutomaticallyTheVisitSurvivesAndTheRenameIsLostInstead`). | A framework default (`clearAutomatically = false`), documented with its reason. |
+| 17. `save()` with an id the application assigned | yes | `SaveWithAnAssignedIdTest.changeMadeAfterSaveIsLostWhenTheIdWasAssignedByTheApplication` | Fix: use what `save()` returns, or a `@Version` field (one test each). Loud: nothing. | A framework default: a non-null id means "not new", so `save()` merges. |
+| 18. A checked exception commits | yes, but the caller is told | `CheckedExceptionTest.checkedExceptionReachesTheCallerAndTheOrderIsCommittedAnyway`, `methodWithItsOwnTransactionalLosesTheClassLevelRollbackRule` | Fix: `rollbackFor`, or for the whole application `rollbackOn = RollbackOn.ALL_EXCEPTIONS` (`RollbackOnAllExceptionsTest`) | A framework default: rollback on unchecked exceptions only. |
+| 19. Constraints on a service method | yes | `ServiceMethodConstraintsTest.sameInvalidSignupThroughTheImportIsSavedBecauseNothingChecksTheServiceMethod` | Loud: `@Validated` on the service class (`withValidatedOnTheServiceTheInvalidSignupThrows`) | A framework default: method validation only for classes marked `@Validated`. |
+| 20. Configuration properties | yes | `ConfigurationPropertiesTest.misspelledKeyIsIgnoredAndTheDefaultIsUsed`, `constraintAnnotationsWithoutValidatedAreNotChecked`, `MisspelledSpringBootPropertyTest` | Loud at startup: `ignoreUnknownFields = false`, `@Validated` (one test each). For Spring Boot's own properties: nothing tried here. | A framework default, twice. |
+| 21. JSON fields that bind without complaint | partly | Silent: `JsonBindingTest.misspelledFieldInAPatchIsDroppedAndTheEndpointAnswers200WhileNothingChanges`. Not silent on Jackson 3: `primitiveFieldTheClientLeftOutIsRejectedWith400`. Silent again: `Jackson2DefaultsJsonBindingTest` | Loud: `spring.jackson.deserialization.fail-on-unknown-properties=true` (`StrictJsonBindingTest`) | A framework default: Jackson's, carried by Spring Boot. |
+| 22. A cache that goes its own way | yes | `CacheEvictKeyTest.evictWithTheDefaultKeyRemovesNothingAndTheOldPriceKeepsComingBack`, `CacheAfterRollbackTest.cacheKeepsThePriceThatTheDatabaseRolledBack` | Fix: `key = "#sku"`, and `TransactionAwareCacheManagerProxy` (one test each). Loud: nothing. | A framework default in both. |
+| 23. Annotations that wait for a switch | yes | `AnnotationsWithoutTheirSwitchTest` (four tests) | The switch (`AnnotationsWithTheirSwitchTest`). Loud: nothing. | A framework default, stated as a design choice. In this project a library pressed two of the switches (`SwitchedOnByALibraryTest`). |
+| 24. Two requests, two fields, one update lost | yes | `LostUpdateTest.changeToTheEmailSilentlyUndoesTheOtherRequestsChangeToThePhone` | Loud: `@Version` (`withAVersionFieldTheSecondCommitThrows`). Fix without an error: `@DynamicUpdate`, or SQL. | A framework default: Hibernate writes every column of a changed entity. |
+| 25. `BeanUtils.copyProperties` skips what does not match | yes | `CopyPropertiesTest.propertyWithADifferentNameOrTypeIsSkippedWithoutAWord` | Nothing in Spring. | A framework default, documented with the word "silently". |
+| 26. Spring Modulith: an event from a read-only transaction | yes | `EventFromAReadOnlyTransactionTest.fromAReadOnlyTransactionAFailedListenerLeavesNothingToRetryFrom` | Fix: publish from a read-write transaction. Loud: nothing tried here. | A setting you wrote (`readOnly = true`), carried out by Hibernate, as in case 4. |
+| 27. An event with a type parameter | yes | `GenericEventTest.eventWithATypeParameterReachesNoListenerAtAll` | Fix: `ResolvableTypeProvider` on the event, or one event class per type | A consequence of your own design meeting Java's type erasure. Documented. |
+| 28. Plain SQL after commit, with auto-commit off | yes | `PlainSqlAfterCommitWithoutAutoCommitTest.withAutoCommitOffInThePoolThePlainSqlWriteAfterCommitIsLostToo` | As in case 5: `REQUIRES_NEW` (not tested again here) | A setting you wrote, which changes what case 5 found. |
+| 29. Work on another thread | yes | `WorkOnAnotherThreadTest.asyncMethodCalledInsideTheTransactionCannotFindTheOrderAndNoConfirmationGoesOut`, `ordersSavedOnTheThreadsOfAParallelStreamSurviveTheRollback` | Fix: hand over after the commit; a plain loop | A consequence of your own design: the work left the thread that holds the transaction. |
 
 ---
 
@@ -413,6 +440,678 @@ A rename cannot be replayed inside one code base. So each test inserts the row t
 
 ---
 
+## Case 10. A RestClient chain that stops at `retrieve()`
+
+`ShipmentNotifier` tells a partner system that an order has shipped. Nobody needs the response, so the chain ends with `.retrieve()`.
+
+**What you'd expect.** The POST goes out.
+
+**What happens.** Nothing is sent. Not even a connection is opened. Nothing throws and nothing is logged.
+
+- `chainThatStopsAtRetrieveNeverSendsTheRequest`: the partner endpoint receives nothing.
+- `sameChainWithATerminalOperationSendsIt`: with `.toBodilessEntity()` added, it receives order 42.
+- `chainThatStopsAtRetrieveDoesNotNoticeAPartnerThatAnswers500`: no request, so no error either.
+- `withATerminalOperationAPartnerThatAnswers500Throws`: `HttpServerErrorException`.
+- `chainThatStopsAtRetrieveDoesNotNoticeAPartnerThatIsNotThere`: an address where nothing listens raises no error. The fixed chain throws `ResourceAccessException` for the same address.
+
+**Why.** The Spring reference, [REST Clients](https://docs.spring.io/spring-framework/reference/integration/rest-clients.html#rest-restclient):
+
+> Calling `retrieve()` by itself is a no-op and returns a `ResponseSpec`. Applications must invoke a terminal operation on the `ResponseSpec` to have any side effect. If consuming the response has no interest for your use case, you can use `retrieve().toBodilessEntity()`.
+
+The javadoc of [`RestClient.RequestHeadersSpec.retrieve()`](https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/web/client/RestClient.RequestHeadersSpec.html#retrieve()):
+
+> Note that this method does not actually execute the request until you call one of the returned `ResponseSpec`. Use the `exchange(ExchangeFunction)` variants if you need to separate request execution from response extraction.
+
+No reason for the lazy design is stated in either place.
+
+**Read.** `case10_restclient/ShipmentNotifier.java`. `PartnerSystem.java` stands in for the partner.
+
+**The change.** One more call: `.toBodilessEntity()`. Nothing makes the short chain loud at runtime. From the source: `retrieve()` is annotated with Spring's [`@CheckReturnValue`](https://github.com/spring-projects/spring-framework/blob/v7.1.1/spring-core/src/main/java/org/springframework/lang/CheckReturnValue.java), a hint for static analysis tools. Whether an IDE or a build picks it up is not tested here.
+
+**Who decided.** A framework default: the request is only described until something asks for the response. The code here never asks.
+
+**Not tested.** `WebClient` and HTTP interface clients. This project has no WebFlux.
+
+---
+
+## Case 11. A failure in an `@Async` method
+
+`Registration.register()` calls `WelcomeMailer.send()`, which is `@Async`. The mail server is down.
+
+**What you'd expect.** Someone finds out that the welcome mail was not sent.
+
+**What happens.** It depends on the return type of the `@Async` method.
+
+| The `@Async` method returns | What the caller sees | What is logged | Test |
+|---|---|---|---|
+| `void` | nothing | one ERROR line: "Unexpected exception occurred invoking async method" | `failureInAnAsyncVoidMethodNeverReachesTheCallerAndIsOnlyLogged` |
+| `CompletableFuture<Void>`, and the caller ignores it | nothing | nothing at all | `failureInAnAsyncMethodThatReturnsAFutureIsNotEvenLoggedWhenNobodyReadsTheFuture` |
+| `CompletableFuture<Void>`, and the caller calls `join()` | `CompletionException` | | `futureCarriesTheFailureForACallerWhoAsks` |
+
+So changing `void` to a `Future`, for example to be able to wait for it in a test, removes the only trace.
+
+**Why.** The Spring reference, [Exception Management with `@Async`](https://docs.spring.io/spring-framework/reference/integration/scheduling.html#scheduling-annotation-support-exception):
+
+> When an `@Async` method has a `Future`-typed return value, it is easy to manage an exception that was thrown during the method execution, as this exception is thrown when calling `get` on the `Future` result. With a `void` return type, however, the exception is uncaught and cannot be transmitted. You can provide an `AsyncUncaughtExceptionHandler` to handle such exceptions.
+
+**Read.** `case11_async/WelcomeMailer.java` and `Registration.java`. `AsyncSwitchedOn.java` is the `@EnableAsync` switch, which the tests add with `@Import`.
+
+**The change.** An `AsyncUncaughtExceptionHandler` of your own (`loud/RecordAsyncFailures.java`).
+
+- `AsyncFailureWithOwnHandlerTest.ownHandlerIsToldAboutTheFailureInTheVoidMethod`: it is called for the `void` method.
+- `ownHandlerIsNeverToldAboutTheFailureInTheMethodThatReturnsAFuture`: it is not called for the method that returns a `Future`.
+
+**Who decided.** A consequence of your own design: the work was moved to another thread. Where the failure then goes is a framework default.
+
+---
+
+## Case 12. Queued `@Async` work at shutdown
+
+The lead said: work that still waits in the executor's queue is dropped when the application shuts down. With every setting at its default that is **not** what happens.
+
+`MonthlyReports.sendAll(20)` hands 20 mails of one second each to Spring Boot's default executor, which runs 8 at a time. The test then closes the application.
+
+| Setup | Mails delivered | Test |
+|---|---|---|
+| Every setting at its default | all 20. Shutdown waits for the queue. | `byDefaultTheQueuedMailsAreStillSentWhileTheApplicationShutsDown` |
+| `spring.lifecycle.timeout-per-shutdown-phase=1500ms`, so that the queue outlasts the wait | 8. The next 8 are interrupted, the last 4 never start. | `whenTheQueueOutlastsTheShutdownPhaseTheRestIsInterruptedOrNeverStarted` |
+| The same, plus `spring.task.execution.shutdown.await-termination=true` and a period of 30 seconds | all 20 | `withAwaitTerminationTheSameQueueIsSentInFull` |
+
+In the second row the log has one INFO line ("Shutdown phase … ends with 1 bean still running after timeout of 1500ms: [applicationTaskExecutor]") and 8 ERROR lines, one per interrupted mail. The 4 mails that never started leave no line of their own.
+
+The default for that timeout is 30 seconds. So the loss needs more than 30 seconds of queued work at the moment of shutdown. That is not tested at the real 30 seconds.
+
+**Why.** The javadoc of [`setWaitForTasksToCompleteOnShutdown`](https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/scheduling/concurrent/ExecutorConfigurationSupport.html#setWaitForTasksToCompleteOnShutdown(boolean)):
+
+> The default is `false`, with a coordinated lifecycle stop first (unless "acceptTasksAfterContextClose" has been set) and then an immediate shutdown through interrupting ongoing tasks and clearing the queue. Switch this flag to `true` if you prefer fully completed tasks at the expense of a longer shutdown phase.
+
+**Read.** `case12_shutdown/MonthlyReports.java` and `ReportMailer.java`.
+
+**Who decided.** A framework default: a 30-second shutdown phase, then the queue is cleared.
+
+**Not tested.** Virtual threads (`spring.threads.virtual.enabled=true`), which use a different executor.
+
+---
+
+## Case 13. One stuck scheduled job stops the others
+
+Two `@Scheduled` jobs. `PartnerExport` calls a partner system. `PaymentReminders` has nothing to do with it.
+
+**What you'd expect.** If the export hangs, the reminders still go out.
+
+**What happens.** While the export hangs, no other scheduled job runs. Nothing is logged.
+
+- `whileOneJobHangsNoOtherScheduledJobRunsAndNothingIsLogged`: both jobs run every 100 ms. The partner stops answering. For the two seconds the test waits, the reminder job does not run once, and the log stays empty.
+- `remindersStartAgainOnlyWhenTheStuckJobReturns`.
+- `noSchedulingPropertyIsSetInThisApplication`: the application sets no scheduling property.
+
+A job that throws is a different story, and a milder one:
+
+- `FailingJobTest.jobThatThrowsIsLoggedAndSimplyRunsAgainNextTime`: one ERROR line per run ("Unexpected error occurred in scheduled task"), and the job runs again.
+
+**Why.** The Spring Boot reference, [Task Execution and Scheduling](https://docs.spring.io/spring-boot/reference/features/task-execution-and-scheduling.html):
+
+> The `ThreadPoolTaskScheduler` uses one thread by default and its settings can be fine-tuned using the `spring.task.scheduling` namespace
+
+Spring Framework on its own has the same default, according to the javadoc of [`@EnableScheduling`](https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/scheduling/annotation/EnableScheduling.html):
+
+> If neither of the two is resolvable, a local single-threaded default scheduler will be created and used within the registrar.
+
+That second default is not tested here: this project always runs with Spring Boot. No reason for the single thread is stated in either place.
+
+For the job that throws, the javadoc of [`TaskUtils.LOG_AND_SUPPRESS_ERROR_HANDLER`](https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/scheduling/support/TaskUtils.html#LOG_AND_SUPPRESS_ERROR_HANDLER):
+
+> An ErrorHandler strategy that will log the Exception but perform no further handling. This will suppress the error so that subsequent executions of the task will not be prevented.
+
+**Read.** `case13_scheduling/PartnerExport.java` and `PaymentReminders.java`. Neither is a `@Component`: a scheduled job would also run in every other case's tests, so this case's tests add them with `@Import`.
+
+**The change.** `spring.task.scheduling.pool.size=2` (`OneStuckJobWithTwoThreadsTest.withASecondSchedulerThreadTheRemindersKeepRunningWhileTheExportHangs`). A timeout on the call to the partner would be the other fix. That is not tested here.
+
+**Who decided.** A framework default: one scheduler thread.
+
+**Not tested.** Virtual threads, and what happens to the stuck job itself.
+
+---
+
+## Case 14. A failing after-commit listener
+
+`placeOrder()` publishes `OrderPlaced`. A listener reserves stock in a warehouse system, and the warehouse is down. The listener body is the same three times. Only its annotation differs.
+
+**What you'd expect.** The failure reaches whoever placed the order.
+
+**What happens.**
+
+| The listener is | What the caller sees | The order | Test |
+|---|---|---|---|
+| `@EventListener` | the exception | rolled back | `failingEventListenerReachesTheCallerAndRollsTheOrderBack` |
+| `@TransactionalEventListener` (after commit) | nothing | committed, with no stock reserved | `failingAfterCommitListenerNeverReachesTheCallerAndIsOnlyLogged` |
+| `@TransactionalEventListener(phase = BEFORE_COMMIT)` | the exception | rolled back | `failingBeforeCommitListenerReachesTheCallerAndRollsTheOrderBack` |
+
+In the second row the log has one ERROR line: "TransactionSynchronization.afterCompletion threw exception".
+
+Changing `@EventListener` to `@TransactionalEventListener` is one word. It is often done for a good reason: the listener should only run once the data is committed. It also changes who hears about a failure.
+
+**Why.** From the source: an after-commit listener runs inside [`afterCompletion`](https://github.com/spring-projects/spring-framework/blob/v7.1.1/spring-tx/src/main/java/org/springframework/transaction/event/TransactionalApplicationListenerSynchronization.java). The javadoc of [`TransactionSynchronization.afterCompletion`](https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/transaction/support/TransactionSynchronization.html#afterCompletion(int)) says about exceptions:
+
+> `RuntimeException` - in case of errors; will be logged but not propagated (note: do not throw TransactionException subclasses here!)
+
+No reason is stated there.
+
+**Read.** `case14_listenerfails/inline/ReserveStock.java`, then `aftercommit/ReserveStock.java`. One annotation differs.
+
+**The change.** Nothing on the listener makes it loud. What is tested:
+
+- Keeping `@EventListener` or using `BEFORE_COMMIT`: loud, and the order is rolled back.
+- `FailingListenerWithModulithRegistryTest.withTheRegistryTheCallerStillSeesNothingButAFailedRowStaysBehind`: with Spring Modulith's event publication registry on, the caller still sees nothing, and a `FAILED` row stays in `event_publication`.
+
+**Who decided.** A framework default (failures after completion are logged, not propagated) that you opted into by choosing the listener type.
+
+---
+
+## Case 15. Open-in-view writes a change nobody saved
+
+`CustomerCards.cardFor()` loads a customer, shortens the name to initials for display, writes an access-log entry, and returns the card. It never saves the customer.
+
+**What you'd expect.** A GET request that shows a card changes nothing about the customer.
+
+**What happens.** Behind an HTTP request, the name in the database is overwritten with the initials.
+
+| How `cardFor()` is called | Name in the database afterwards | Test |
+|---|---|---|
+| Over HTTP, `spring.jpa.open-in-view` at its default (on) | "A. L." | `OpenInViewOverHttpTest.getRequestThatOnlyShowsACardOverwritesTheNameInTheDatabase` |
+| Over HTTP, the variant without the access-log entry | "Ada Lovelace" | `withoutALaterTransactionTheSameChangeIsNotWritten` |
+| The same bean method called directly, as a scheduled job would | "Ada Lovelace" | `sameMethodCalledOutsideAWebRequestLeavesTheNameAlone` |
+| Over HTTP with `spring.jpa.open-in-view=false` | "Ada Lovelace" | `WithoutOpenInViewOverHttpTest.withoutOpenInViewTheSameGetRequestLeavesTheNameAlone` |
+
+The endpoint answers `200` with the same body in every row.
+
+**Why.** With open-in-view, one `EntityManager` lives for the whole request. The customer stays managed after the read-only transaction that loaded it has ended. The access-log entry is saved in a second, read-write transaction, and its commit writes everything that changed in that `EntityManager`, the customer included. This explanation fits the four tests above. The flush itself is not observed directly.
+
+The Spring Boot reference, [Open EntityManager in View](https://docs.spring.io/spring-boot/reference/data/sql.html#data.sql.jpa-and-spring-data.open-entity-manager-in-view):
+
+> If you are running a web application, Spring Boot by default registers `OpenEntityManagerInViewInterceptor` to apply the "Open EntityManager in View" pattern, to allow for lazy loading in web views. If you do not want this behavior, you should set `spring.jpa.open-in-view` to `false` in your `application.properties`.
+
+The javadoc of [`OpenEntityManagerInViewInterceptor`](https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/orm/jpa/support/OpenEntityManagerInViewInterceptor.html):
+
+> Spring web request interceptor that binds a JPA EntityManager to the thread for the entire processing of the request. Intended for the "Open EntityManager in View" pattern, i.e. to allow for lazy loading in web views despite the original transactions already being completed.
+
+Spring Boot does say something at startup, once, at WARN level. From [`JpaBaseConfiguration`](https://github.com/spring-projects/spring-boot/blob/v4.2.1/module/spring-boot-jpa/src/main/java/org/springframework/boot/jpa/autoconfigure/JpaBaseConfiguration.java):
+
+> spring.jpa.open-in-view is enabled by default. Therefore, database queries may be performed during view rendering. Explicitly configure spring.jpa.open-in-view to disable this warning
+
+The warning is about queries. It does not mention writes.
+
+**Read.** `case15_openinview/CustomerCards.java`. That one method is the whole case.
+
+**The change.** `spring.jpa.open-in-view=false`. Nothing tried here makes the write loud.
+
+**Who decided.** A framework default: `spring.jpa.open-in-view` is on.
+
+This closes a loose end of case 4: what a later read-write transaction in the same request does with an earlier unsaved change.
+
+---
+
+## Case 16. A bulk update against a loaded entity
+
+`VisitCounters.recordVisit()` is a `@Modifying` query: `update Customer c set c.visits = c.visits + 1`. One statement, so two requests cannot lose a visit between them.
+
+**What you'd expect.** After the update the visit is counted.
+
+**What happens.** If the same transaction loaded the customer before the update, the loaded object still says 0. If that object is then changed in any way, the 0 is written back.
+
+| What the transaction does | Row afterwards | Test |
+|---|---|---|
+| load, bulk update, load again | `visits = 1`. The code got 0. | `afterTheBulkUpdateTheSameTransactionStillReadsTheOldCounter` |
+| load, bulk update, rename the loaded customer | `visits = 0`, new name. The visit is gone. | `changingTheCustomerLoadedBeforeTheBulkUpdateWritesTheOldCounterBack` |
+| the same with `@Modifying(clearAutomatically = true)` | `visits = 1`, **old** name. The rename is gone instead. | `withClearAutomaticallyTheVisitSurvivesAndTheRenameIsLostInstead` |
+| bulk update first, then load and rename | `visits = 1`, new name | `bulkUpdateBeforeLoadingTheCustomerKeepsBoth` |
+
+Nothing throws in any row.
+
+**Why.** The Spring Data JPA reference, [Modifying Queries](https://docs.spring.io/spring-data/jpa/reference/jpa/query-methods.html#jpa.modifying-queries):
+
+> As the `EntityManager` might contain outdated entities after the execution of the modifying query, we do not automatically clear it (see the JavaDoc of `EntityManager.clear()` for details), since this effectively drops all non-flushed changes still pending in the `EntityManager`. If you wish the `EntityManager` to be cleared automatically, you can set the `@Modifying` annotation's `clearAutomatically` attribute to `true`.
+
+That is the reason, and row three shows the other half of it: clearing detaches the customer loaded earlier, so the change made to it afterwards is dropped.
+
+**Read.** `case16_bulkupdate/CheckIn.java` and `VisitCounters.java`.
+
+**The change.** Run the bulk update before loading the entity. `clearAutomatically = true` is the documented switch, and it only helps if nothing loaded before the update is changed after it.
+
+**Who decided.** A framework default (`clearAutomatically = false`), documented with its reason.
+
+---
+
+## Case 17. `save()` with an id the application assigned
+
+`Invoice` gets its id in the constructor, a `UUID`. `Invoicing.issue()` creates an invoice, calls `save()`, and then marks it as sent.
+
+**What you'd expect.** The invoice is stored as sent. That is what happens with a generated id.
+
+**What happens.** The row says `DRAFT`. The caller gets an invoice that says `SENT`. Nothing throws.
+
+- `changeMadeAfterSaveIsLostWhenTheIdWasAssignedByTheApplication`.
+- `samePatternWithAGeneratedIdKeepsTheChange`: the same three lines with `Customer`, whose id comes from a sequence.
+
+**Why.** Spring Data decides between `persist()` and `merge()` by looking at the id. From [`SimpleJpaRepository.save()`](https://github.com/spring-projects/spring-data-jpa/blob/4.2.1/spring-data-jpa/src/main/java/org/springframework/data/jpa/repository/support/SimpleJpaRepository.java): a new entity is passed to `persist()` and returned as it is. Any other is passed to `merge()`, and what `merge()` returns is a different, managed object.
+
+The Spring Data JPA reference, [Entity State Detection Strategies](https://docs.spring.io/spring-data/jpa/reference/jpa/entity-persistence.html#jpa.entity-persistence.saving-entities.strategies):
+
+> By default Spring Data JPA inspects first if there is a Version-property of non-primitive type. If there is, the entity is considered new if the value of that property is `null`. Without such a Version-property Spring Data JPA inspects the identifier property of the given entity. If the identifier property is `null`, then the entity is assumed to be new. Otherwise, it is assumed to be not new.
+
+> Option 1 is not an option for entities that use manually assigned identifiers and no version attribute as with those the identifier will always be non-`null`.
+
+And the javadoc of [`CrudRepository.save`](https://docs.spring.io/spring-data/commons/docs/current/api/org/springframework/data/repository/CrudRepository.html#save(S)):
+
+> Saves a given entity. Use the returned instance for further operations as the save operation might have changed the entity instance completely.
+
+**Read.** `case17_assignedid/Invoicing.java` and `Invoice.java`.
+
+**The change.** Two fixes, both tested:
+
+- `workingWithWhatSaveReturnsKeepsTheChange`: `invoice = invoices.save(invoice)`.
+- `withAVersionFieldTheSameCodeKeepsTheChange`: a `@Version` field of type `Long` on the entity. The service code stays the same.
+
+Nothing tried here makes the original code loud.
+
+**Who decided.** A framework default: an entity whose id is not null counts as "not new", so `save()` merges.
+
+---
+
+## Case 18. A checked exception commits
+
+`Checkout.checkout()` is `@Transactional`. It saves the order and then charges the card. The payment gateway throws `PaymentDeclinedException`, a checked exception.
+
+This case differs from the others in one respect: **the caller is told.** The exception reaches it. What nobody is told is that the order was committed anyway.
+
+- `checkedExceptionReachesTheCallerAndTheOrderIsCommittedAnyway`: the caller gets `PaymentDeclinedException`, and `orders` has 1 row.
+- `runtimeExceptionFromTheSameLineRollsTheOrderBack`: an `IllegalStateException` from the same line leaves 0 rows.
+- `rollbackForOnTheMethodRollsTheOrderBack` and `rollbackForOnTheClassRollsTheOrderBack`: `rollbackFor = Exception.class` works in both places.
+- `methodWithItsOwnTransactionalLosesTheClassLevelRollbackRule`: the class has `@Transactional(rollbackFor = Exception.class)`. One method adds `@Transactional(timeout = 30)`. That method commits on a checked exception again: 1 row.
+
+**Why.** The Spring reference, [Rolling Back a Declarative Transaction](https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/rolling-back.html):
+
+> Checked exceptions that are thrown from a transactional method do not result in a rollback in the default configuration.
+
+The reason is hinted at in the javadoc of [`@EnableTransactionManagement.rollbackOn`](https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/transaction/annotation/EnableTransactionManagement.html#rollbackOn()), which also gives the framework's own advice:
+
+> Unless you rely on EJB-style business exceptions with commit behavior, it is advisable to switch to `RollbackOn.ALL_EXCEPTIONS` for a consistent rollback even in case of a (potentially accidental) checked exception.
+
+For the lost class-level rule, the Spring reference, [Using `@Transactional`](https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/annotations.html):
+
+> The most derived location takes precedence when evaluating the transactional settings for a method.
+
+The method-level annotation replaces the class-level one as a whole. The two are not merged.
+
+**Read.** `case18_checkedexception/Checkout.java` and `CheckoutWithClassLevelRule.java`.
+
+**The change.** For the whole application: `@EnableTransactionManagement(rollbackOn = RollbackOn.ALL_EXCEPTIONS)`, available since Spring Framework 6.2 (`RollbackOnAllExceptions.java`).
+
+- `RollbackOnAllExceptionsTest.withTheSwitchACheckedExceptionRollsThePlainTransactionalMethodBack`.
+- `withTheSwitchTheMethodThatLostItsClassLevelRuleRollsBackToo`.
+
+**Who decided.** A framework default: roll back on unchecked exceptions only.
+
+---
+
+## Case 19. Constraints on a service method
+
+`SignupRequest` has `@NotBlank` and `@Email`. The controller takes it as `@Valid @RequestBody`. The service method takes it as `@Valid` too, "to be safe". Later a file import is added, which calls the same service without the controller in front.
+
+**What you'd expect.** An invalid signup is rejected whichever way it comes in.
+
+**What happens.**
+
+| The way in | Result | Test |
+|---|---|---|
+| The controller, `@Valid @RequestBody` | `400`, nothing saved | `controllerRejectsTheInvalidSignupWith400` |
+| The controller, `@Email` directly on a `@RequestParam` | `400` | `controllerRejectsAnInvalidRequestParameterWith400` |
+| The file import, calling `Signups.signUp(@Valid …)` | saved. The row has an empty name and the email "not-an-email". | `sameInvalidSignupThroughTheImportIsSavedBecauseNothingChecksTheServiceMethod` |
+| The same service with `@Validated` on the class | `ConstraintViolationException`, nothing saved | `withValidatedOnTheServiceTheInvalidSignupThrows` |
+
+The controller has no `@Validated` either. The same annotation is checked on a controller method and ignored on a service method.
+
+**Why.** For services, the Spring reference, [Spring-driven Method Validation](https://docs.spring.io/spring-framework/reference/core/validation/beanvalidation.html#validation-beanvalidation-spring-method):
+
+> To be eligible for Spring-driven method validation, target classes need to be annotated with Spring's `@Validated` annotation, which can optionally also declare the validation groups to use.
+
+For controllers, the Spring reference, [Validation](https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-controller/ann-validation.html) in Spring MVC:
+
+> Java Bean Validation is applied to the method when `@Constraint` annotations such as `@Min`, `@NotBlank` and others are declared directly on method parameters, or on the method for the return value
+
+No reason for the difference is stated in either place.
+
+**Read.** `case19_validation/Signups.java`, `SignupController.java`, `SignupImport.java`. Then `ValidatedSignups.java`: one annotation differs.
+
+**The change.** `@Validated` on the service class.
+
+**Who decided.** A framework default: method validation applies only to classes marked `@Validated`.
+
+**A lead that did not hold.** `controllerRejectsAListWithAnInvalidSignupWith400`: a `@Valid @RequestBody List<SignupRequest>` with an invalid element is rejected with `400` on this version. The elements are checked.
+
+---
+
+## Case 20. Configuration properties
+
+`PartnerApiProperties` is a `@ConfigurationProperties("partner-api")` record with `@NotBlank String apiKey` and `@Min(1) int maxAttempts`, default 3.
+
+**What you'd expect.** A key that is spelled wrong, or a value that breaks a constraint, stops the application at startup.
+
+**What happens.** The application starts.
+
+| What the properties say | Result | Test |
+|---|---|---|
+| `partner-api.max-atempts=10` (one "t" missing) | starts, `maxAttempts` is 3 | `misspelledKeyIsIgnoredAndTheDefaultIsUsed` |
+| the same, with `ignoreUnknownFields = false` on the class | does not start: "The elements [partner-api.max-atempts] were left unbound" | `withIgnoreUnknownFieldsFalseTheMisspelledKeyStopsTheStartup` |
+| no `api-key`, `max-attempts=0` | starts, `apiKey` is null and `maxAttempts` is 0 | `constraintAnnotationsWithoutValidatedAreNotChecked` |
+| the same, with `@Validated` on the class | does not start | `withValidatedTheSameValuesStopTheStartup` |
+| `spring.jpa.open-in-veiw=false` ("veiw"), one of Spring Boot's own properties | starts, and open-in-view is still on | `MisspelledSpringBootPropertyTest.applicationStartsAndOpenInViewIsStillOn` |
+
+The last row connects to case 15: an attempt to switch open-in-view off, with a typo, changes nothing and says nothing.
+
+**Why.** The javadoc of [`@ConfigurationProperties.ignoreUnknownFields`](https://docs.spring.io/spring-boot/api/java/org/springframework/boot/context/properties/ConfigurationProperties.html#ignoreUnknownFields()), default `true`:
+
+> Flag to indicate that when binding to this object unknown fields should be ignored. An unknown field could be a sign of a mistake in the Properties.
+
+The Spring Boot reference, [`@ConfigurationProperties` Validation](https://docs.spring.io/spring-boot/reference/features/external-config.html#features.external-config.typesafe-configuration-properties.validation):
+
+> Spring Boot attempts to validate `@ConfigurationProperties` classes whenever they are annotated with Spring's `@Validated` annotation.
+
+No reason for either default is stated there.
+
+**Read.** `case20_configproperties/PartnerApiProperties.java`, then the two variants next to it. The tests for your own properties run in small contexts without a database.
+
+**The change.** For your own properties: `ignoreUnknownFields = false` and `@Validated`. For Spring Boot's own properties, nothing tried here.
+
+**Who decided.** A framework default, twice: unknown keys are ignored, and constraints are checked only with `@Validated`.
+
+---
+
+## Case 21. JSON fields that bind without complaint
+
+The lead said: a JSON body with an unknown or a missing field binds without complaint. On this version that is half true.
+
+| Request | Spring Boot 4 defaults (Jackson 3) | With `spring.jackson.use-jackson2-defaults=true` |
+|---|---|---|
+| `PATCH {"dailyLimt":20}` to a record with nullable fields (a misspelled field) | `200`, nothing changes. `misspelledFieldInAPatchIsDroppedAndTheEndpointAnswers200WhileNothingChanges` | not tested |
+| `PUT {"dailyLimit":20}` to a record with a primitive `boolean emailEnabled` (a missing field) | `400`. `primitiveFieldTheClientLeftOutIsRejectedWith400` | `200`, `email_enabled` is stored as `false`. `primitiveFieldTheClientLeftOutIsStoredAsFalse` |
+| `PUT {"emailEnabled":true,"dailyLimt":20}` (a misspelled primitive field) | `400`. `misspelledPrimitiveFieldIsRejectedWith400` | `200`, `daily_limit` is stored as 0. `misspelledPrimitiveFieldIsDroppedAndTheRealOneIsStoredAsZero` |
+
+So on a fresh Spring Boot 4 application the silent part is the unknown field. It bites where every field may be absent, as in a PATCH: the client misspells a field, gets `200`, and nothing was changed. The missing primitive is only silent with the Jackson 2 defaults.
+
+**Why.** The `400` comes from Jackson, with this message in the log: "Cannot map `null` into type `boolean` (set `DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES` to 'false' to allow)".
+
+The switch back is documented in the Spring Boot how-to guide, [Customize the Jackson JsonMapper](https://docs.spring.io/spring-boot/how-to/spring-mvc.html#howto.spring-mvc.customize-jackson-jsonmapper):
+
+> To ease the migration when working on an application that previously used Jackson 2, the auto-configured `JsonMapper` can be configured to use defaults that are as close as possible to those that Spring Boot used for Jackson 2. To enable these defaults, set `spring.jackson.use-jackson2-defaults` to `true`.
+
+Why unknown fields are ignored by default is not stated in the Spring Boot reference. Jackson's own documentation was not read for this.
+
+**Read.** `case21_json/PreferencesController.java`.
+
+**The change.** `spring.jackson.deserialization.fail-on-unknown-properties=true` (`StrictJsonBindingTest.misspelledFieldInAPatchIsRejectedWith400`).
+
+**Who decided.** A framework default: Jackson's, carried by Spring Boot. With the migration property, a setting you wrote.
+
+---
+
+## Case 22. A cache that goes its own way
+
+`PriceList.priceOf(sku)` is `@Cacheable("prices")`. Two things go wrong around it, independently.
+
+### 22a. The evict that removes nothing
+
+`changePrice(String sku, int newPrice)` is annotated `@CacheEvict("prices")`.
+
+**What you'd expect.** After a price change the next read gets the new price.
+
+**What happens.** The database has the new price. The application keeps answering with the old one.
+
+- `evictWithTheDefaultKeyRemovesNothingAndTheOldPriceKeepsComingBack`: the row says 20, `priceOf("BOOK")` says 10.
+- `springBootsDefaultCacheIsAPlainMapWithoutAnExpiryTime`: the default cache is a `ConcurrentMapCacheManager`. Nothing expires.
+- `evictWithTheSkuAsKeyMakesTheNextReadGoToTheDatabase`: with `key = "#sku"`, the next read says 20.
+
+**Why.** The Spring reference, [Default Key Generation](https://docs.spring.io/spring-framework/reference/integration/cache/annotations.html#cache-annotations-cacheable-default-key):
+
+> * If no parameters are given, return `SimpleKey.EMPTY`.
+> * If only one parameter is given, return that instance.
+> * If more than one parameter is given, return a `SimpleKey` that contains all parameters.
+
+`priceOf(sku)` stores under the sku. `changePrice(sku, newPrice)` evicts the key made of the sku and the new price together. No entry has that key, and evicting a key that is not there is not an error.
+
+### 22b. The cache keeps what the database rolled back
+
+`SeasonalSale.apply()` changes several prices in one transaction. Each change goes through a `@CachePut` method. One price is invalid, so the sale is rolled back.
+
+- `CacheAfterRollbackTest.cacheKeepsThePriceThatTheDatabaseRolledBack`: the row says 10 again. `priceOf("BOOK")` says 5, a price that never existed.
+- `TransactionAwareCacheAfterRollbackTest.transactionAwareCacheDropsThePriceTogetherWithTheRollback`: with the cache manager wrapped, `priceOf("BOOK")` says 10.
+- `transactionAwareCacheStillStoresThePriceWhenTheSaleCommits`.
+
+**Why.** The cache is not part of the transaction unless you make it so. The javadoc of [`TransactionAwareCacheManagerProxy`](https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/cache/transaction/TransactionAwareCacheManagerProxy.html):
+
+> Proxy for a target `CacheManager`, exposing transaction-aware `Cache` objects which synchronize their `Cache.put(java.lang.Object, java.lang.Object)` operations with Spring-managed transactions (through Spring's `TransactionSynchronizationManager`), performing the actual cache put operation only in the after-commit phase of a successful transaction.
+
+No reason is stated for leaving this off by default.
+
+**Read.** `case22_caching/PriceList.java` and `SeasonalSale.java`. `CachingSwitchedOn.java` is the `@EnableCaching` switch.
+
+**The change.** 22a: name the key, `key = "#sku"`. 22b: `TransactionAwareCacheManagerProxy` (`TransactionAwareCache.java`). Nothing tried here makes either one loud.
+
+**Who decided.** A framework default in both: the key is built from all parameters, and the cache does not wait for the commit.
+
+---
+
+## Case 23. Annotations that wait for a switch
+
+Four annotated methods from this project: `@Async` (case 11), `@Scheduled` (case 13), `@Cacheable` (case 22) and `@Retryable`, which is new in Spring Framework 7.
+
+**What you'd expect.** An annotation that is not active says so.
+
+**What happens.** Without its switch, each annotation does nothing, and nothing is said.
+
+| Annotation | Without its switch (`AnnotationsWithoutTheirSwitchTest`) | With it (`AnnotationsWithTheirSwitchTest`) |
+|---|---|---|
+| `@Async` | runs on the caller's thread: `asyncMethodRunsOnTheCallersThread` | `@EnableAsync`: another thread |
+| `@Retryable(maxRetries = 3)` | called once, and the first failure reaches the caller: `retryableMethodIsCalledOnceAndTheFirstFailureReachesTheCaller` | `@EnableResilientMethods`: called three times, returns "UP" |
+| `@Cacheable` | goes to the database every time: `cacheableMethodGoesToTheDatabaseEveryTime` | `@EnableCaching`: answers from the cache |
+| `@Scheduled(fixedDelay = 100)` | never runs: `scheduledJobNeverRuns` | `@EnableScheduling`: runs |
+
+The row that fits "nothing threw" best is `@Scheduled`: a job that never runs has no caller to notice.
+
+**The switch can be pressed by someone else.** This project has no `@EnableAsync` and no `@EnableScheduling` of its own. `SwitchedOnByALibraryTest` runs the application as its classpath configures it:
+
+- `asyncMethodRunsOnAnotherThreadBecauseSpringModulithsEventRegistrySwitchedAsyncOn`.
+- `scheduledJobRunsBecauseSpringModulithsMomentsModuleSwitchedSchedulingOn`.
+
+From the source: `@EnableAsync` sits on Spring Modulith's [`EventPublicationAutoConfiguration`](https://github.com/spring-projects/spring-modulith/blob/2.2.0/spring-modulith-events/spring-modulith-events-core/src/main/java/org/springframework/modulith/events/config/EventPublicationAutoConfiguration.java), and `@EnableScheduling` on its [`MomentsAutoConfiguration`](https://github.com/spring-projects/spring-modulith/blob/2.2.0/spring-modulith-moments/src/main/java/org/springframework/modulith/moments/autoconfigure/MomentsAutoConfiguration.java). Take the starter away, or switch Moments off with one property, and the application's own `@Async` and `@Scheduled` methods change behaviour without a word. The first table shows that state: its tests run without the registry and with `spring.modulith.moments.enabled=false`.
+
+**Why.** The Spring reference, [Enabling Resilient Methods](https://docs.spring.io/spring-framework/reference/core/resilience.html#resilience-annotations-configuration):
+
+> Like many of Spring's core annotation-based features, `@Retryable` and `@ConcurrencyLimit` are designed as metadata that you can choose to honor or ignore.
+
+**Read.** `case23_switches/PartnerClient.java` and `ResilienceSwitchedOn.java`. The other three methods live in cases 11, 13 and 22.
+
+**The change.** The switch. Nothing tried here makes a missing switch loud.
+
+**Who decided.** A framework default, stated as a design choice. In this project a library decided for two of the four.
+
+**Not tested.** `@EnableRetry` from the older Spring Retry project together with the new `@Retryable`, and `@PreAuthorize` without `@EnableMethodSecurity` (Spring Security is not in this project).
+
+---
+
+## Case 24. Two requests, two fields, one update lost
+
+Two requests for the same contact at the same time. One changes the email, the other changes the phone number. The email change takes a while, because it verifies the address first.
+
+**What you'd expect.** Both changes are stored. They touch different columns.
+
+**What happens.** The new phone number disappears. Both requests return normally.
+
+| The entity | Row afterwards | Test |
+|---|---|---|
+| `Contact`, a plain entity | new email, **old** phone | `changeToTheEmailSilentlyUndoesTheOtherRequestsChangeToThePhone` |
+| the same email change written as SQL, `update contacts set email = ?` | new email, new phone | `sameEmailChangeWrittenAsSqlKeepsThePhone` |
+| `VersionedContact`, with a `@Version` field | old email, new phone. The email request gets `ObjectOptimisticLockingFailureException`. | `withAVersionFieldTheSecondCommitThrows` |
+| `DynamicUpdateContact`, with `@DynamicUpdate` | new email, new phone | `withDynamicUpdateBothChangesSurvive` |
+
+**Why.** Hibernate writes every column of a changed entity, with the values it loaded. The email request loaded the old phone number and writes it back. The javadoc of [`@DynamicUpdate`](https://docs.hibernate.org/orm/7.4/javadocs/org/hibernate/annotations/DynamicUpdate.html) describes the alternative, and the reason it is not the default:
+
+> Specifies that SQL `update` statements for the annotated entity are generated dynamically, and only include columns which are actually being updated.
+>
+> This might result in improved performance if it is common to change only some of the attributes of the entity. However, there is a cost associated with generating the SQL at runtime.
+
+**Read.** `case24_lostupdate/ContactService.java`. `EmailCheck.java` stands in for the slow verification, and the test holds it open to make the overlap certain.
+
+**The change.** `@Version` makes it loud. `@DynamicUpdate` removes the loss for changes to different fields, and stays silent when both requests change the same field. That last part is not tested.
+
+**Who decided.** A framework default: Hibernate's full-row update.
+
+---
+
+## Case 25. `BeanUtils.copyProperties` skips what does not match
+
+`Registrations.register()` copies a form object into a draft with `BeanUtils.copyProperties`. In the form, `email` was renamed to `emailAddress`. `visits` is a `String` in the form and an `int` in the draft.
+
+**What you'd expect.** A property that cannot be copied is reported.
+
+**What happens.** It is skipped.
+
+- `propertyWithADifferentNameOrTypeIsSkippedWithoutAWord`: `name` is copied. `email` stays null. `visits` stays 0.
+- `customerIsRegisteredWithoutTheEmailTheFormCarried`: the customer row has the name and a null email.
+
+**Why.** The javadoc of [`BeanUtils.copyProperties`](https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/beans/BeanUtils.html#copyProperties(java.lang.Object,java.lang.Object)):
+
+> Note: The source and target classes do not have to match or even be derived from each other, as long as the properties match. Any bean properties that the source bean exposes but the target bean does not will silently be ignored.
+
+The javadoc names the missing property. The skipped type mismatch is from the test, not from that sentence.
+
+**Read.** `case25_copyproperties/Registrations.java`.
+
+**The change.** Nothing in Spring. Copy the fields by hand, or keep a test that compares every field.
+
+**Who decided.** A framework default, documented with the word "silently".
+
+---
+
+## Case 26. Spring Modulith: an event from a read-only transaction
+
+Case 8 is settled: when a listener fails, its row stays in `event_publication` until you retry it. This case is about when that row is never written.
+
+`Reports` is a reporting service with `@Transactional(readOnly = true)` on the class. `requestOrderReport()` reads, then publishes `ReportRequested`. An `@ApplicationModuleListener` mails the report.
+
+**What you'd expect.** The registry records the publication, as it does for any event with a transactional listener.
+
+**What happens.** The listener runs. No row is written, whether the listener succeeds or fails.
+
+- `fromAReadWriteTransactionAFailedListenerLeavesAFailedRow`: the reference point. One `FAILED` row.
+- `fromAReadOnlyTransactionTheListenerStillRunsButNoPublicationRowIsEverWritten`: the mail goes out, and `event_publication` has no row for it.
+- `fromAReadOnlyTransactionAFailedListenerLeavesNothingToRetryFrom`: the mail server is down. The listener ran once and failed. No row. The caller sees nothing. The test output shows one ERROR line from Spring's async support, which the test does not assert.
+
+**Why.** The Spring Modulith reference, [The Event Publication Registry](https://docs.spring.io/spring-modulith/reference/events.html#publication-registry):
+
+> On event publication, it finds out about the transactional event listeners that will get the event delivered and writes entries for each of them (dark blue) into an event publication log as part of the original business transaction.
+
+"As part of the original business transaction" is the point. From the source: the JPA flavour of the registry stores the entry with [`entityManager.persist()`](https://github.com/spring-projects/spring-modulith/blob/2.2.0/spring-modulith-events/spring-modulith-events-jpa/src/main/java/org/springframework/modulith/events/jpa/JpaEventPublicationRepository.java). The business transaction here is read-only, and case 4 showed what Hibernate does with a write inside one: it is never sent.
+
+The reference does not mention read-only transactions. This is not listed as a possible bug, because each part behaves as documented. It is the combination that is not written down anywhere.
+
+**Read.** `case26_modulithreadonly/Reports.java` and `MailReport.java`.
+
+**The change.** Publish from a read-write transaction. Nothing tried here makes the read-only publish loud.
+
+**Who decided.** A setting you wrote (`readOnly = true`), carried out by Hibernate, as in case 4.
+
+**Not tested.** Spring Modulith's JDBC flavour of the registry. With plain SQL, PostgreSQL rejected the write in case 3, so the result may well differ.
+
+---
+
+## Case 27. An event with a type parameter
+
+`EntityCreated<T>` is one event class for every kind of entity. `Welcome` has two listeners: one for `EntityCreated<Customer>`, one for `EntityCreated<Order>`.
+
+**What you'd expect.** Publishing `new EntityCreated<>(customer)` calls the customer listener.
+
+**What happens.** It calls nobody.
+
+- `eventWithATypeParameterReachesNoListenerAtAll`: neither listener is called. Nothing throws.
+- `eventThatTellsSpringItsTypeReachesTheListenerForThatType`: the same event implementing `ResolvableTypeProvider` reaches the customer listener only.
+
+**Why.** The Spring reference, [Generic Events](https://docs.spring.io/spring-framework/reference/core/beans/context-introduction.html#context-functionality-events-generics):
+
+> Due to type erasure, this works only if the event that is fired resolves the generic parameters on which the event listener filters (that is, something like `class PersonCreatedEvent extends EntityCreatedEvent<Person> { ... }`).
+
+**Read.** `case27_genericevents/Welcome.java`, `EntityCreated.java`, `TypedEntityCreated.java`.
+
+**The change.** `ResolvableTypeProvider` on the event, or one event class per entity type. Nothing tried here makes the undelivered event loud.
+
+**Who decided.** A consequence of your own design (a generic event) meeting Java's type erasure. It is documented.
+
+---
+
+## Case 28. Plain SQL after commit, with auto-commit off
+
+Case 5 left a question open: why does the plain SQL write after commit reach the database when the JPA write does not? This case answers it with one setting.
+
+- `PlainSqlAfterCommitWithAutoCommitTest.withThePoolsDefaultThePlainSqlWriteAfterCommitLands`: the reference point, case 5's result.
+- `PlainSqlAfterCommitWithoutAutoCommitTest.withAutoCommitOffInThePoolThePlainSqlWriteAfterCommitIsLostToo`: the same code from case 5 with `spring.datasource.hikari.auto-commit=false`. The order is there, the audit row is not. Nothing throws.
+
+**Why.** Both test classes ask the connection, right after the commit, whether auto-commit is on. That is the moment an after-commit listener runs.
+
+| The pool hands out connections with | Auto-commit right after the commit | What a plain SQL statement does at that moment | Test |
+|---|---|---|---|
+| auto-commit on (the default) | on | It is committed on its own. | `rightAfterTheCommitTheConnectionIsInAutoCommitMode` |
+| auto-commit off | off | It opens a new database transaction, and nothing commits that one. | `rightAfterTheCommitTheConnectionIsNotInAutoCommitMode` |
+
+So in case 5 the SQL write landed because, by the time the listener ran, the connection behaved as if there were no transaction at all. The JPA write in case 5 is a different matter: Hibernate never sent it.
+
+Which class switches auto-commit back on after the commit was not traced in the source.
+
+`spring.datasource.hikari.auto-commit=false` is not an exotic setting. From the source: when it is set, Spring Boot's [`HibernateJpaConfiguration`](https://github.com/spring-projects/spring-boot/blob/v4.2.1/module/spring-boot-hibernate/src/main/java/org/springframework/boot/hibernate/autoconfigure/HibernateJpaConfiguration.java) also sets Hibernate's `provider_disables_autocommit`. What that saves is not measured here.
+
+**Read.** The test classes in `src/test/java/dev/nothingthrew/case28_sqlaftercommit/`. There is no new production code: the tests use case 5's `jdbc` variant as it is.
+
+**The change.** As in case 5: `REQUIRES_NEW` on the service called after commit. That is not tested again here with auto-commit off.
+
+**Who decided.** A setting you wrote (auto-commit off in the pool), which changes what case 5 found.
+
+---
+
+## Case 29. Work on another thread
+
+Two ways a transactional method hands work to another thread.
+
+### 29a. An `@Async` call inside the transaction
+
+`OrderDesk.placeOrder()` saves the order, calls the `@Async` method `Confirmations.sendFor(orderId)`, and carries on with the rest of its transaction.
+
+**What happens.** The other thread looks for the order and does not find it: it is not committed yet. No confirmation goes out.
+
+- `asyncMethodCalledInsideTheTransactionCannotFindTheOrderAndNoConfirmationGoesOut`: 1 order row, no confirmation, and one ERROR line in the log (`NoSuchElementException`, as in case 11).
+- `handingOverAfterTheCommitSendsTheConfirmation`: the same `@Async` method called from a `@TransactionalEventListener`.
+
+"The rest of its transaction" is a 300 ms sleep in `placeOrder()`. Without it the outcome is a race, and that is not tested.
+
+### 29b. A parallel stream inside the transaction
+
+`OrderDesk.importOrders()` is `@Transactional` and saves 200 orders with `parallelStream()`. The last one is invalid, so the method throws.
+
+**What happens.** The caller is told: it gets the exception. But the import is not rolled back as a whole.
+
+- `ordersSavedOnTheThreadsOfAParallelStreamSurviveTheRollback`: more than 0 and fewer than 200 order rows remain. The saves on the stream's other threads committed one by one. The saves on the caller's thread were rolled back.
+- `sameImportOnTheCallersThreadRollsEverythingBack`: with a plain loop, 0 rows.
+
+**Why.** The Spring reference, [Understanding the Spring Framework's Declarative Transaction Implementation](https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/tx-decl-explained.html):
+
+> `@Transactional` commonly works with thread-bound transactions managed by `PlatformTransactionManager`, exposing a transaction to all data access operations within the current execution thread. Note: This does *not* propagate to newly started threads within the method.
+
+**Read.** `case29_otherthread/OrderDesk.java` and `Confirmations.java`.
+
+**The change.** 29a: hand over after the commit (`ConfirmAfterCommit.java`). 29b: a plain loop. Nothing tried here makes either one loud.
+
+**Who decided.** A consequence of your own design: the work left the thread that holds the transaction.
+
+---
+
 ## Surprises
 
 Things that behaved differently from the case descriptions in the brief, or that the brief did not mention.
@@ -431,6 +1130,21 @@ Things that behaved differently from the case descriptions in the brief, or that
 12. **Case 9, a renamed event class is worse than a renamed field.** One row with an unknown class name makes `resubmit(…)` throw, and no other failed publication is resubmitted.
 13. **Quotes.** Every sentence quoted in the brief is unchanged in the current documentation. The brief's research was checked against Spring Framework 7.0.6, Spring Modulith 2.0.5 and pgjdbc 42.7.10. On 7.1.1, 2.2.0 and 42.7.15, cases 1, 2, 3, 5, 6, 8 and 9 reproduce as described, and cases 4 and 7 reproduce partly.
 
+### Surprises in cases 10 to 29
+
+Leads that turned out differently from how they were stated, and things no lead mentioned.
+
+1. **Case 12, Spring does wait for queued `@Async` work at shutdown.** The lead said the queue is dropped. With defaults all 20 queued mails were sent. They are dropped only when the queue outlasts the shutdown phase, 30 seconds by default.
+2. **Case 21, Jackson 3 rejects a missing primitive field.** The lead said a missing `boolean` silently becomes `false`. On Spring Boot 4 it is a `400`. It is silent again with `spring.jackson.use-jackson2-defaults=true`, the property meant for applications that come from Spring Boot 3.
+3. **Case 19, a list in the request body is validated.** `@Valid @RequestBody List<…>` with an invalid element is a `400` on this version.
+4. **Case 16, the documented switch has a loss of its own.** `clearAutomatically = true` keeps the bulk update and silently drops the change made to the entity that was loaded before it.
+5. **Case 18, a method-level `@Transactional` drops the class-level rollback rule.** Adding `@Transactional(timeout = 30)` to one method of a class annotated with `rollbackFor = Exception.class` makes that method commit on a checked exception again.
+6. **Case 23, a library pressed the switch.** This project's `@Async` and `@Scheduled` methods work only because Spring Modulith's event registry and Moments module switch async and scheduling on.
+7. **Case 26, the event registry writes nothing for an event published from a read-only transaction.** A failed listener then leaves no row to retry from.
+8. **Case 28, the plain SQL write after commit from case 5 depends on the connection pool.** With `spring.datasource.hikari.auto-commit=false` it is lost like the JPA write.
+9. **Case 11, Spring Boot wraps `AsyncConfigurer` beans.** A bean that implements `AsyncConfigurer` cannot be injected by its own class afterwards: the bean under that name is Spring Boot's wrapper. This cost one test run and has nothing to do with quiet failures.
+10. **A background job from one test class logs into the next.** Spring's test framework keeps application contexts alive between test classes, so a `@Scheduled` job from one class kept running under the next. The scheduling tests therefore close their context with `@DirtiesContext`.
+
 ## Limits of these experiments
 
 - One database: PostgreSQL 17. Cases 3 and 4 depend on PostgreSQL enforcing read-only transactions. Another database or driver may behave differently, and that is not tested.
@@ -438,3 +1152,6 @@ Things that behaved differently from the case descriptions in the brief, or that
 - Self-invocation is only shown in proxy mode. AspectJ mode is not tested.
 - "Nothing retries" and "stays in PROCESSING" are observed over a wait of a few seconds, not proved for all time.
 - The renames in case 9 are simulated by inserting the row an older version would have stored.
+- Cases 10 to 29: timing. Cases 12, 13, 24 and 29 use waits of 300 ms to 2 seconds to line threads up. "Never runs" and "is not logged" are observed over those waits, not proved for all time.
+- Cases 10 to 29: quotes. The quoted sentences were copied from the documentation sources and the javadoc at the version tags (Spring Framework v7.1.1, Spring Boot v4.2.1, Spring Data 4.2.1, Spring Modulith 2.2.0, Hibernate ORM 7.4.18). The links point at the published pages. Eight of the quotes were checked against the published pages on 20 December 2026.
+- Not built: anything with Spring Security, Spring for Apache Kafka, Spring AMQP, WebFlux or `WebClient`, virtual threads, and a second data source.
