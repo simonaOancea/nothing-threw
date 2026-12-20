@@ -1,0 +1,21 @@
+package dev.nothingthrew.case14_listenerfails.aftercommit;
+
+import dev.nothingthrew.case14_listenerfails.Warehouse;
+import dev.nothingthrew.case14_listenerfails.aftercommit.OrderService.OrderPlaced;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionalEventListener;
+
+@Component
+public class ReserveStock {
+
+    private final Warehouse warehouse;
+
+    ReserveStock(Warehouse warehouse) {
+        this.warehouse = warehouse;
+    }
+
+    @TransactionalEventListener   // one word changed. Default phase: AFTER_COMMIT
+    public void on(OrderPlaced event) {
+        warehouse.reserveStockFor(event.orderId());
+    }
+}
