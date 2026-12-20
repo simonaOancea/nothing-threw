@@ -58,6 +58,21 @@ class ServiceMethodConstraintsTest {
         assertThat(storedEmails()).isEmpty();
     }
 
+    // The lead said: the elements of a list body are not checked. On Spring Framework 7.1 they are.
+    @Test
+    void controllerRejectsAListWithAnInvalidSignupWith400() throws Exception {
+        HttpRequest request = HttpRequest
+                .newBuilder(URI.create("http://localhost:" + port + "/case19/signups/batch"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("[{\"name\":\"\",\"email\":\"not-an-email\"}]"))
+                .build();
+
+        HttpResponse<String> response = send(request);
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(storedEmails()).isEmpty();
+    }
+
     // A constraint directly on a controller parameter is checked too, without @Validated on the controller.
     @Test
     void controllerRejectsAnInvalidRequestParameterWith400() throws Exception {

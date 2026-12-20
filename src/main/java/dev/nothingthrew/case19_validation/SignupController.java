@@ -1,5 +1,7 @@
 package dev.nothingthrew.case19_validation;
 
+import java.util.List;
+
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -23,6 +25,13 @@ class SignupController {
         return signups
                 .signUp(request)
                 .getId();
+    }
+
+    // A whole list at once. Whether its elements are checked was a lead of its own.
+    @PostMapping("/case19/signups/batch")
+    int signUpAll(@Valid @RequestBody List<SignupRequest> requests) {
+        requests.forEach(signups::signUp);
+        return requests.size();
     }
 
     @GetMapping("/case19/signups/email-check")
