@@ -11,10 +11,14 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 // The same listener body three times. Only the listener annotation differs.
 @PlainSpringTest
+@Import({
+        dev.nothingthrew.case14_listenerfails.aftercommit.ReserveStock.class,
+        dev.nothingthrew.case14_listenerfails.beforecommit.ReserveStock.class})
 @ExtendWith(OutputCaptureExtension.class)
 class FailingListenerTest {
 

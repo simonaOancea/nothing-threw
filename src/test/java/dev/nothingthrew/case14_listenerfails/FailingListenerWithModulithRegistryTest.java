@@ -8,10 +8,12 @@ import dev.nothingthrew.ModulithTest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 // The same failing after-commit listener, with Spring Modulith's event publication registry switched on.
 @ModulithTest
+@Import(dev.nothingthrew.case14_listenerfails.aftercommit.ReserveStock.class)
 class FailingListenerWithModulithRegistryTest {
 
     @Autowired

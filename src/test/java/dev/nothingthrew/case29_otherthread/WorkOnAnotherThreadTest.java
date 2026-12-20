@@ -21,7 +21,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 @PlainSpringTest
-@Import(AsyncSwitchedOn.class)
+@Import({AsyncSwitchedOn.class, ConfirmAfterCommit.class})
 @ExtendWith(OutputCaptureExtension.class)
 class WorkOnAnotherThreadTest {
 

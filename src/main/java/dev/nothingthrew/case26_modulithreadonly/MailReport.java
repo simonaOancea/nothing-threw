@@ -2,9 +2,9 @@ package dev.nothingthrew.case26_modulithreadonly;
 
 import dev.nothingthrew.case26_modulithreadonly.Reports.ReportRequested;
 import org.springframework.modulith.events.ApplicationModuleListener;
-import org.springframework.stereotype.Component;
 
-@Component
+// Deliberately not a @Component: case 9 keeps a checked-in list of every transactional listener in the
+// application, and this case must not change it. This case's tests add the listener with @Import.
 public class MailReport {
 
     private final ReportMailbox mailbox;
