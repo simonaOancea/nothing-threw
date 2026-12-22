@@ -27,13 +27,13 @@ The cases are in the order of the review, strongest first. "In", "maybe", "out" 
 | 22b. The cache keeps what the database rolled back | **out** | | 22 December 2026 |
 | 10. A RestClient chain that stops at `retrieve()` | **maybe** | 2 | 22 December 2026 |
 | 2. The joining method's settings are ignored | **maybe**, as extra minutes inside case 3 | 2 | 22 December 2026 |
-| 7a. A rollback test hides the read-only bug | not yet looked at | | |
+| 7a. A rollback test hides the read-only bug | **maybe**, as the reveal after case 3 | 3 | 22 December 2026 |
 | 6. No transaction, no listener | not yet looked at | | |
 | 5, 4, 29a, 16, 26, 25, 22a, 23, 12, 20, 21, 27, 28, 1, 18, 29b | set aside in the first pass, not confirmed | | |
 | 8. Spring Modulith: a failing listener | not a candidate | | before the review |
 | 9. Renames after events are stored | out | | before the review |
 
-Minutes used by the cases marked "in": 22 of 45. The cases marked "maybe" would add 18. Opening and closing are not counted yet.
+Minutes used by the cases marked "in": 22 of 45. The cases marked "maybe" would add 21. Opening and closing are not counted yet.
 
 ## Notes per decision
 
@@ -143,6 +143,18 @@ It is the rule behind case 3, shown for the other settings: a method that joins 
 - **Known to the audience: low.** No conference talk found that shows it, or the switch.
 
 What it would add to case 3: `setValidateExistingTransaction(true)` catches only two of the four mismatches. A dropped timeout stays silent even with the switch on (`JoinedSettingsWithValidationTest`). The table of four rows is one slide.
+
+### Case 7a: maybe, as the reveal after case 3
+
+A test marked `@Transactional` opens its own read-write transaction, so the service joins it and its `readOnly = true` is ignored. Inside the test the bug of case 3 does not exist.
+
+- **Likely in production: high.** Most Spring test suites are assumed to have `@Transactional` tests that roll back.
+- **Damage: none of its own.** It hides the damage of case 3 from the test that should have noticed.
+- **Known to the audience: medium.** That rollback tests hide what happens at commit is known, and Philip Riecks gave a talk with this trap in 2026. That a flush and a commit do not help here is less known.
+
+Tested for case 3's own code on 22 December 2026 (`RollbackTestHidesTheReadOnlyCallerBugTest`): the natural test is green, it stays green with an explicit flush, it stays green when the test transaction is committed, and only without the test transaction does it fail.
+
+It fits the title only as part of case 3, not alone. It answers the objection "my tests would catch that".
 
 ### Case 8: not a candidate
 
