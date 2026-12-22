@@ -30,7 +30,7 @@ Docker has to be running. Then:
 ./mvnw test
 ```
 
-That runs 187 tests in about a minute and a half (86 of them belong to cases 1 to 9). Each Spring test context gets its own PostgreSQL container on a random host port, so port 5432 on your machine stays free.
+That runs 190 tests in about a minute and a half (86 of them belong to cases 1 to 9). Each Spring test context gets its own PostgreSQL container on a random host port, so port 5432 on your machine stays free.
 
 ## How the code is laid out
 
@@ -68,7 +68,7 @@ There are two test setups:
 | 10. A RestClient chain that stops at `retrieve()` | yes | `RetrieveAloneSendsNothingTest.chainThatStopsAtRetrieveNeverSendsTheRequest` | Fix: a terminal operation, `.toBodilessEntity()` (`sameChainWithATerminalOperationSendsIt`). Loud: nothing at runtime. `retrieve()` carries `@CheckReturnValue` for tools that read it (not tested). | A framework default: the request is only described until something asks for the response. |
 | 11. A failure in an `@Async` method | yes | `AsyncFailureTest.failureInAnAsyncVoidMethodNeverReachesTheCallerAndIsOnlyLogged`, `failureInAnAsyncMethodThatReturnsAFutureIsNotEvenLoggedWhenNobodyReadsTheFuture` | Loud for `void` methods: an `AsyncUncaughtExceptionHandler` of your own (`AsyncFailureWithOwnHandlerTest`). It is never called for a method that returns a `Future`. | A consequence of your own design (another thread). Where the failure goes is a framework default. |
 | 12. Queued `@Async` work at shutdown | partly | Not dropped by default: `QueuedAsyncWorkAtShutdownTest.byDefaultTheQueuedMailsAreStillSentWhileTheApplicationShutsDown`. Dropped when the queue outlasts the shutdown phase: `whenTheQueueOutlastsTheShutdownPhaseTheRestIsInterruptedOrNeverStarted` | `spring.task.execution.shutdown.await-termination=true` with a period (`withAwaitTerminationTheSameQueueIsSentInFull`) | A framework default: a 30-second shutdown phase, then the queue is cleared. |
-| 13. One stuck scheduled job stops the others | yes | `OneStuckJobTest.whileOneJobHangsNoOtherScheduledJobRunsAndNothingIsLogged` | Fix: `spring.task.scheduling.pool.size=2` (`OneStuckJobWithTwoThreadsTest`). Loud: nothing tried here. | A framework default: one scheduler thread. |
+| 13. One stuck scheduled job stops the others | yes | `OneStuckJobTest.whileOneJobHangsNoOtherScheduledJobRunsAndNothingIsLogged` | Fix: `spring.task.scheduling.pool.size=2` (`OneStuckJobWithTwoThreadsTest`). Virtual threads free a fixed-rate job, not a fixed-delay job (`OneStuckJobWithVirtualThreadsTest`). Loud: nothing tried here. | A framework default: one scheduler thread. |
 | 14. A failing after-commit listener | yes | `FailingListenerTest.failingAfterCommitListenerNeverReachesTheCallerAndIsOnlyLogged` | Loud: `@EventListener` or `phase = BEFORE_COMMIT`, which also roll the order back. Recorded: Spring Modulith's registry leaves a `FAILED` row (`FailingListenerWithModulithRegistryTest`). | A framework default that you opted into by choosing the listener type. |
 | 15. Open-in-view writes a change nobody saved | yes | `OpenInViewOverHttpTest.getRequestThatOnlyShowsACardOverwritesTheNameInTheDatabase` | Fix: `spring.jpa.open-in-view=false` (`WithoutOpenInViewOverHttpTest`). Loud: nothing. One WARN line at startup. | A framework default: `spring.jpa.open-in-view` is on. |
 | 16. A bulk update against a loaded entity | yes | `BulkUpdateTest.changingTheCustomerLoadedBeforeTheBulkUpdateWritesTheOldCounterBack` | Fix: bulk update first, load after. `clearAutomatically = true` moves the loss to the other change (`withClearAutomaticallyTheVisitSurvivesAndTheRenameIsLostInstead`). | A framework default (`clearAutomatically = false`), documented with its reason. |
@@ -563,13 +563,31 @@ For the job that throws, the javadoc of [`TaskUtils.LOG_AND_SUPPRESS_ERROR_HANDL
 
 > An ErrorHandler strategy that will log the Exception but perform no further handling. This will suppress the error so that subsequent executions of the task will not be prevented.
 
-**Read.** `case13_scheduling/PartnerExport.java` and `PaymentReminders.java`. Neither is a `@Component`: a scheduled job would also run in every other case's tests, so this case's tests add them with `@Import`.
+**With virtual threads.** Added on 22 December 2026. `spring.threads.virtual.enabled=true` swaps the scheduler, and then the answer depends on how a job is scheduled (`OneStuckJobWithVirtualThreadsTest`).
 
-**The change.** `spring.task.scheduling.pool.size=2` (`OneStuckJobWithTwoThreadsTest.withASecondSchedulerThreadTheRemindersKeepRunningWhileTheExportHangs`). A timeout on the call to the partner would be the other fix. That is not tested here.
+| With virtual threads on | While the export job (`fixedDelay`) hangs | Test |
+|---|---|---|
+| The scheduler | It is a `SimpleAsyncTaskScheduler`, no longer a thread pool. | `withVirtualThreadsSpringBootUsesAnotherScheduler` |
+| The reminders, also `fixedDelay` | They do not run once in two seconds, as before. | `withVirtualThreadsAHangingFixedDelayJobStillStopsTheOtherFixedDelayJob` |
+| `StockSync`, the same job with `fixedRate` | It keeps running. | `withVirtualThreadsAFixedRateJobKeepsRunningWhileTheFixedDelayJobHangs` |
+
+The Spring Boot reference, on the same page as above:
+
+> If virtual threads are enabled (using Java 21+ and `spring.threads.virtual.enabled` set to `true`) this will be a `SimpleAsyncTaskScheduler` that uses virtual threads.
+
+The javadoc of [`SimpleAsyncTaskScheduler`](https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/scheduling/concurrent/SimpleAsyncTaskScheduler.html):
+
+> NOTE: Scheduling with a fixed delay enforces execution on a single scheduler thread, in order to provide traditional fixed-delay semantics! Prefer the use of fixed rates or cron triggers instead which are a better fit with this thread-per-task scheduler variant.
+
+From the source: all fixed-delay jobs share one executor, created as `new ScheduledThreadPoolExecutor(1, …)` in [`SimpleAsyncTaskScheduler`](https://github.com/spring-projects/spring-framework/blob/v7.1.1/spring-context/src/main/java/org/springframework/scheduling/concurrent/SimpleAsyncTaskScheduler.java). A job with a cron trigger is not tested here.
+
+**Read.** `case13_scheduling/PartnerExport.java` and `PaymentReminders.java`, and `StockSync.java` for the fixed-rate job. None is a `@Component`: a scheduled job would also run in every other case's tests, so this case's tests add them with `@Import`.
+
+**The change.** `spring.task.scheduling.pool.size=2` (`OneStuckJobWithTwoThreadsTest.withASecondSchedulerThreadTheRemindersKeepRunningWhileTheExportHangs`). A timeout on the call to the partner would be the other fix. That is not tested here. Virtual threads are not a fix for jobs with a fixed delay, as the table above shows.
 
 **Who decided.** A framework default: one scheduler thread.
 
-**Not tested.** Virtual threads, and what happens to the stuck job itself.
+**Not tested.** What happens to the stuck job itself.
 
 ---
 
@@ -1144,6 +1162,7 @@ Leads that turned out differently from how they were stated, and things no lead 
 8. **Case 28, the plain SQL write after commit from case 5 depends on the connection pool.** With `spring.datasource.hikari.auto-commit=false` it is lost like the JPA write.
 9. **Case 11, Spring Boot wraps `AsyncConfigurer` beans.** A bean that implements `AsyncConfigurer` cannot be injected by its own class afterwards: the bean under that name is Spring Boot's wrapper. This cost one test run and has nothing to do with quiet failures.
 10. **A background job from one test class logs into the next.** Spring's test framework keeps application contexts alive between test classes, so a `@Scheduled` job from one class kept running under the next. The scheduling tests therefore close their context with `@DirtiesContext`.
+11. **Case 13, virtual threads do not free jobs with a fixed delay.** Found on 22 December 2026. With `spring.threads.virtual.enabled=true` a hanging `fixedDelay` job still stops every other `fixedDelay` job. A `fixedRate` job keeps running.
 
 ## Limits of these experiments
 
@@ -1154,4 +1173,4 @@ Leads that turned out differently from how they were stated, and things no lead 
 - The renames in case 9 are simulated by inserting the row an older version would have stored.
 - Cases 10 to 29: timing. Cases 12, 13, 24 and 29 use waits of 300 ms to 2 seconds to line threads up. "Never runs" and "is not logged" are observed over those waits, not proved for all time.
 - Cases 10 to 29: quotes. The quoted sentences were copied from the documentation sources and the javadoc at the version tags (Spring Framework v7.1.1, Spring Boot v4.2.1, Spring Data 4.2.1, Spring Modulith 2.2.0, Hibernate ORM 7.4.18). The links point at the published pages. Eight of the quotes were checked against the published pages on 20 December 2026.
-- Not built: anything with Spring Security, Spring for Apache Kafka, Spring AMQP, WebFlux or `WebClient`, virtual threads, and a second data source.
+- Not built: anything with Spring Security, Spring for Apache Kafka, Spring AMQP, WebFlux or `WebClient`, virtual threads (except the scheduler in case 13), and a second data source.
