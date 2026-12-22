@@ -18,28 +18,30 @@ The cases are in the order of the review, strongest first. "In", "maybe", "out" 
 
 | Case | Status | Minutes (estimate) | Decided on | Topic |
 |---|---|---|---|---|
-| 15. Open-in-view writes a change nobody saved | **in** | 6 | 22 December 2026 | Database |
-| 24. Two requests, two fields, one update lost | **in** | 6 | 22 December 2026 | Database |
-| 3. A read-only caller calls a method that writes | **in** | 5 | 22 December 2026 | Database |
-| 19. Constraints on a service method | **maybe** | 5 | 22 December 2026 | Validation |
-| 13. One stuck scheduled job stops the others | **in** | 5 | 22 December 2026 | Scheduling |
-| 11. A failure in an `@Async` method | **maybe** | 5 | 22 December 2026 | Async |
-| 14. A failing after-commit listener | **maybe**, leaning towards out | 4 | 22 December 2026 | Events |
+| 15. Open-in-view writes a change nobody saved | **in** | 5 | 22 December 2026 | Database |
+| 24. Two requests, two fields, one update lost | **in** | 5 | 22 December 2026 | Database |
+| 3. A read-only caller calls a method that writes | **in** | 4 | 22 December 2026 | Database |
+| 19. Constraints on a service method | **maybe** | 4 | 22 December 2026 | Validation |
+| 13. One stuck scheduled job stops the others | **in** | 4 | 22 December 2026 | Scheduling |
+| 11. A failure in an `@Async` method | **maybe** | 4 | 22 December 2026 | Async |
+| 14. A failing after-commit listener | **maybe**, leaning towards out | 3 | 22 December 2026 | Events |
 | 17. `save()` with an id the application assigned | **out** | | 22 December 2026 | Database |
 | 22b. The cache keeps what the database rolled back | **out** | | 22 December 2026 | Caching |
-| 10. A RestClient chain that stops at `retrieve()` | **maybe** | 2 | 22 December 2026 | HTTP client |
-| 2. The joining method's settings are ignored | **maybe**, as extra minutes inside case 3 | 2 | 22 December 2026 | Database |
-| 7a. A rollback test hides the read-only bug | **maybe**, as the reveal after case 3 | 3 | 22 December 2026 | Testing |
-| 6. No transaction, no listener | **maybe** | 3 | 22 December 2026 | Events |
-| 30. A Kafka record that keeps failing | **in** | 4 | 22 December 2026 | Kafka |
+| 10. A RestClient chain that stops at `retrieve()` | **maybe** | 1 | 22 December 2026 | HTTP client |
+| 2. The joining method's settings are ignored | **maybe**, as extra minutes inside case 3 | 1 | 22 December 2026 | Database |
+| 7a. A rollback test hides the read-only bug | **maybe**, as the reveal after case 3 | 2 | 22 December 2026 | Testing |
+| 6. No transaction, no listener | **maybe** | 2 | 22 December 2026 | Events |
+| 30. A Kafka record that keeps failing | **in** | 3 | 22 December 2026 | Kafka |
 | 32, 31, 33, 34, 35, 36 (Kafka) | not looked at yet | | | Kafka |
 | 5, 4, 29a, 16, 26, 25, 22a, 23, 12, 20, 21, 27, 28, 1, 18, 29b | set aside in the first pass, not confirmed | | | mixed |
 | 8. Spring Modulith: a failing listener | not a candidate | | before the review | Events (Spring Modulith) |
 | 9. Renames after events are stored | out | | before the review | Events (Spring Modulith) |
 
-Minutes used by the cases marked "in": 26 of 45. The cases marked "maybe" would add 24. Opening and closing are not counted yet.
+Minutes used by the cases marked "in": 21 of 45. The cases marked "maybe" would add 17. Opening and closing are not counted yet.
 
-The cases marked "in", by topic: Database 17 minutes (cases 15, 24 and 3), Scheduling 5 (case 13), Kafka 4 (case 30).
+Every estimate was lowered by one minute on 22 December 2026, because earlier estimates of stage time ran at least a minute too long for each part. The figures stay rough until there is spoken text to time.
+
+The cases marked "in", by topic: Database 14 minutes (cases 15, 24 and 3), Scheduling 4 (case 13), Kafka 3 (case 30).
 
 ## Notes per decision
 
@@ -112,7 +114,7 @@ Not tested: a job with a cron trigger under virtual threads, a real network call
 - **Damage: high.** A message never goes out (`failureInAnAsyncVoidMethodNeverReachesTheCallerAndIsOnlyLogged`). With a `Future` nobody reads, there is not even a log line (`failureInAnAsyncMethodThatReturnsAFutureIsNotEvenLoggedWhenNobodyReadsTheFuture`).
 - **Known to the audience: high** for the `void` half, **medium** for the `Future` half. That an unread `Future` hides its exception is general Java knowledge.
 
-Why it is a maybe: the audience knows the `void` half. The part that may be new is small: an `AsyncUncaughtExceptionHandler` of your own is never called for a method that returns a `Future` (`ownHandlerIsNeverToldAboutTheFailureInTheMethodThatReturnsAFuture`). Shown with only the `Future` half, it would take about 3 minutes.
+Why it is a maybe: the audience knows the `void` half. The part that may be new is small: an `AsyncUncaughtExceptionHandler` of your own is never called for a method that returns a `Future` (`ownHandlerIsNeverToldAboutTheFailureInTheMethodThatReturnsAFuture`). Shown with only the `Future` half, it would take about 2 minutes.
 
 ### Case 14: maybe, leaning towards out
 
@@ -136,7 +138,7 @@ It is unlikely: it needs Spring's cache annotations, a `@CachePut` inside a larg
 - **Damage: high.** A message never goes out, and no error can ever show it (`chainThatStopsAtRetrieveDoesNotNoticeAPartnerThatAnswers500`).
 - **Known to the audience: low.** `RestClient` has been out since Spring Framework 6.1.0, released on 16 November 2023, so the client itself is known. That the chain sends nothing without a terminal operation is probably not.
 
-Why it is a maybe: it fails the first test, but it takes about 2 minutes and is the shortest way to show what the title means. It could sit inside the opening and cost no case minutes.
+Why it is a maybe: it fails the first test, but it takes about a minute and is the shortest way to show what the title means. It could sit inside the opening and cost no case minutes.
 
 Not tested: whether an IDE or a build warns about the ignored result of `retrieve()`.
 
