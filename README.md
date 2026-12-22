@@ -1292,15 +1292,15 @@ How the tests make a send fail:
 
 From the source: [`KafkaTemplate.doSend()`](https://github.com/spring-projects/spring-kafka/blob/v4.2.1/spring-kafka/src/main/java/org/springframework/kafka/core/KafkaTemplate.java) throws only when the producer's own future is already done when it returns ("Maybe an immediate failure").
 
-The Kafka client's configuration documentation gives the two waits. [`delivery.timeout.ms`](https://kafka.apache.org/documentation/#producerconfigs_delivery.timeout.ms), 120000 by default:
+The Kafka client's configuration documentation gives the two waits. [`delivery.timeout.ms`](https://kafka.apache.org/44/configuration/producer-configs/), 120000 by default:
 
 > An upper bound on the time to report success or failure after a call to `send()` returns.
 
-[`max.block.ms`](https://kafka.apache.org/documentation/#producerconfigs_max.block.ms), 60000 by default:
+[`max.block.ms`](https://kafka.apache.org/44/configuration/producer-configs/), 60000 by default:
 
 > For `send()` this timeout bounds the total time waiting for both metadata fetch and buffer allocation
 
-A killed broker and a missing broker take the same path because the client forgets what it knew about the cluster. The log says "Rebootstrapping with …". [`metadata.recovery.strategy`](https://kafka.apache.org/documentation/#producerconfigs_metadata.recovery.strategy), `rebootstrap` by default:
+A killed broker and a missing broker take the same path because the client forgets what it knew about the cluster. The log says "Rebootstrapping with …". [`metadata.recovery.strategy`](https://kafka.apache.org/44/configuration/producer-configs/), `rebootstrap` by default:
 
 > Controls how the client recovers when none of the brokers known to it is available. If set to `none`, the client fails. If set to `rebootstrap`, the client repeats the bootstrap process using `bootstrap.servers`.
 
@@ -1366,7 +1366,7 @@ So the documented way leads back to case 30: ten attempts, one log line, and the
 
 "New" covers more than a new service. A group is new to the broker after the listener's `id` or `groupId` was renamed too. And a group's offsets go away by themselves: the broker drops them when the group has had no member for `offsets.retention.minutes`, 7 days by default. The test does not wait a week. It deletes the group, and labels the real expiry as not tested.
 
-**Why.** The Kafka client's configuration documentation, [`auto.offset.reset`](https://kafka.apache.org/documentation/#consumerconfigs_auto.offset.reset), `latest` by default:
+**Why.** The Kafka client's configuration documentation, [`auto.offset.reset`](https://kafka.apache.org/44/configuration/consumer-configs/), `latest` by default:
 
 > What to do when there is no initial offset in Kafka or if the current offset does not exist any more on the server (e.g. because that data has been deleted)
 
@@ -1374,7 +1374,7 @@ The same entry warns about a third way to get there, which is not tested here:
 
 > Note that increasing a topic's partition count while this config is set to `latest` may cause silent message loss: producers may begin appending records to a newly created partition before the consumer discovers it, and `latest` resets the position to the log end offset, skipping any records produced during that discovery gap.
 
-The broker's [`offsets.retention.minutes`](https://kafka.apache.org/documentation/#brokerconfigs_offsets.retention.minutes):
+The broker's [`offsets.retention.minutes`](https://kafka.apache.org/44/configuration/broker-configs/):
 
 > For subscribed consumers, committed offset of a specific partition will be expired and discarded when 1) this retention period has elapsed after the consumer group loses all its consumers (i.e. becomes empty)
 
@@ -1449,7 +1449,7 @@ The half second matters. In one exploratory run without it, the record never lef
 
 > The interceptor for the `@Transactional` annotation starts the transaction and the `KafkaTemplate` will synchronize a transaction with that transaction manager; each send will participate in that transaction.
 
-The Kafka client's configuration documentation, [`isolation.level`](https://kafka.apache.org/documentation/#consumerconfigs_isolation.level):
+The Kafka client's configuration documentation, [`isolation.level`](https://kafka.apache.org/44/configuration/consumer-configs/):
 
 > If set to `read_uncommitted` (the default), consumer.poll() will return all messages, even transactional messages which have been aborted.
 
@@ -1516,7 +1516,7 @@ Leads that turned out differently from how they were stated, and things no lead 
 2. **Case 31, a batch is given up in about 10 ms.** The ten attempts for a batch run from memory. One bad record takes the good ones with it, and a dead-letter topic receives all of them.
 3. **Case 31, the documented fix can lose records.** `BatchListenerFailedException` thrown from inside one transaction for the batch loses the records before the bad one: their offsets are committed, their rows are rolled back.
 4. **Case 32, most failed sends do not come out of `send()`.** A record that is too large for the client and a value that cannot be serialized throw. A refusal by the broker does not.
-5. **Case 32, waiting for the future does not help after the commit.** `send(…).join()` in an after-commit listener throws where case 14 swallows.
+5. **Case 32, waiting for the future does not help after the commit.** `send(…).join()` in an after-commit listener throws at a point where, as case 14 shows, an exception is only logged.
 6. **Case 32, a killed broker makes `send()` wait.** The lead expected the record to sit in the client until `delivery.timeout.ms`. That happens with a frozen broker. With a killed one the client forgets the cluster ("Rebootstrapping"), and the next `send()` waits for `max.block.ms`, 60 seconds by default, on the caller's thread.
 7. **Case 32, a send that is logged as failed can arrive.** With a frozen broker the producer reported "Expiring 1 record(s)", and the record was in the topic when the broker woke up. The test first expected the opposite and failed.
 8. **Case 32, the setting named in the exception makes a large record quiet.** After `max.request.size` is raised, `send()` no longer throws, and the broker's refusal is only in the future and the log.
@@ -1548,5 +1548,5 @@ Listed separately and not counted as cases.
 - Cases 30 to 36: the broker is the `apache/kafka:4.4.0` image as it comes, where the broker creates topics that do not exist. One dropped lead has a broker with that switched off.
 - Cases 30 to 36: three waits of the Kafka client are shortened in two test classes of case 32 (`max.block.ms`, `delivery.timeout.ms`, `request.timeout.ms`). The class comments say so. What happens at the real defaults of 60 and 120 seconds is not tested.
 - Cases 30 to 36: timing. "Is not tried again", "is never read" and "does not arrive" are observed over waits of one to three seconds, not proved for all time. Case 36 uses a wait of 500 ms to let a record leave the client before a rollback.
-- Cases 30 to 36: quotes. The sentences from the Spring for Apache Kafka reference were copied from its documentation sources at the tag v4.2.1. The sentences about Kafka client and broker settings were copied from the configuration descriptions in the Kafka 4.4.0 source, from which the published configuration pages are generated. The links point at the published pages. None of these quotes was checked against the published pages.
+- Cases 30 to 36: quotes. The sentences from the Spring for Apache Kafka reference were copied from its documentation sources at the tag v4.2.1. The sentences about Kafka client and broker settings were copied from the configuration descriptions in the Kafka 4.4.0 source, from which the published configuration pages are generated. The links point at the published pages. The eighteen passages that are set as block quotes were checked against the published pages on 22 December 2026 by a fetch tool, and matched: eleven from the Spring for Apache Kafka reference, which showed version 4.2.1, and seven from the Kafka 4.4 configuration pages. The line from the quick tour is there too. The pages were not opened by hand. Two short phrases quoted inside a sentence ("will be thrown to the caller" and "the usual at-least-once contract for async listeners") were not checked.
 - Cases 30 to 36: not built. Kafka Streams, Spring Cloud Stream, reactive Kafka, a schema registry, `@RetryableTopic`, Spring Modulith's event externalization to Kafka, and Spring Boot Actuator.
