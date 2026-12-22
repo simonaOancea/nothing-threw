@@ -20,7 +20,7 @@ The cases are in the order of the review, strongest first. "In", "maybe", "out" 
 | 24. Two requests, two fields, one update lost | **in** | 6 | 22 December 2026 |
 | 3. A read-only caller calls a method that writes | **in** | 5 | 22 December 2026 |
 | 19. Constraints on a service method | **maybe** | 5 | 22 December 2026 |
-| 13. One stuck scheduled job stops the others | not yet looked at | | |
+| 13. One stuck scheduled job stops the others | **in** | 5 | 22 December 2026 |
 | 11. A failure in an `@Async` method | not yet looked at | | |
 | 14. A failing after-commit listener | not yet looked at | | |
 | 17. `save()` with an id the application assigned | not yet looked at | | |
@@ -33,7 +33,7 @@ The cases are in the order of the review, strongest first. "In", "maybe", "out" 
 | 8. Spring Modulith: a failing listener | not a candidate | | before the review |
 | 9. Renames after events are stored | out | | before the review |
 
-Minutes used by the cases marked "in": 17 of 45. The cases marked "maybe" would add 5. Opening and closing are not counted yet.
+Minutes used by the cases marked "in": 22 of 45. The cases marked "maybe" would add 5. Opening and closing are not counted yet.
 
 ## Notes per decision
 
@@ -83,6 +83,22 @@ Still open, as separate decisions: case 4 as its explanation, case 2 as one slid
 - **Known to the audience: medium.** That method validation needs `@Validated` on the class is fairly well known. That a controller checks the same annotation without `@Validated` is less known (`controllerRejectsAnInvalidRequestParameterWith400`).
 
 Why it is a maybe: it is the weakest of the first four on the third test. It competes for the remaining minutes with cases 13, 11, 14 and 17, which were not looked at yet. It would be the first chosen case outside the database.
+
+### Case 13: in
+
+- **Likely in production: high.** It needs two scheduled jobs, the default scheduler, and one remote call without a timeout that stops answering. No ordinary test catches it.
+- **Damage: high.** Every scheduled job stops for as long as one hangs, and nothing is logged (`whileOneJobHangsNoOtherScheduledJobRunsAndNothingIsLogged`).
+- **Known to the audience: medium, close to high,** for the single scheduler thread. **Low** for the half found during the review: with `spring.threads.virtual.enabled=true`, jobs with a fixed delay still share one thread (`withVirtualThreadsAHangingFixedDelayJobStillStopsTheOtherFixedDelayJob`), while a fixed-rate job keeps running (`withVirtualThreadsAFixedRateJobKeepsRunningWhileTheFixedDelayJobHangs`).
+
+Evidence that teams keep the default, from GitHub's code search on 22 December 2026. The counts are rough: public code only, files and not projects, and the same setting written as nested YAML is not counted.
+
+- `@EnableScheduling` in Java files: 151,296.
+- Files that change the scheduler's thread count: 9,776 (`ThreadPoolTaskScheduler` with `setPoolSize`), 4,304 (`implements SchedulingConfigurer`), 4,072 (`spring.task.scheduling.pool.size`).
+- `spring.threads.virtual.enabled`: 13,376 files.
+
+Evidence that the single thread is known: [Does spring @Scheduled annotated methods runs on different threads?](https://stackoverflow.com/questions/21993464), score 117, 125,846 views, as read on 20 December 2026.
+
+Not tested: a job with a cron trigger under virtual threads, a real network call without a timeout, and a hang longer than two seconds.
 
 ### Case 8: not a candidate
 
