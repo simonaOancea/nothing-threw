@@ -22,7 +22,7 @@ The cases are in the order of the review, strongest first. "In", "maybe", "out" 
 | 19. Constraints on a service method | **maybe** | 5 | 22 December 2026 |
 | 13. One stuck scheduled job stops the others | **in** | 5 | 22 December 2026 |
 | 11. A failure in an `@Async` method | **maybe** | 5 | 22 December 2026 |
-| 14. A failing after-commit listener | not yet looked at | | |
+| 14. A failing after-commit listener | **maybe**, leaning towards out | 4 | 22 December 2026 |
 | 17. `save()` with an id the application assigned | not yet looked at | | |
 | 22b. The cache keeps what the database rolled back | not yet looked at | | |
 | 10. A RestClient chain that stops at `retrieve()` | not yet looked at | | |
@@ -33,7 +33,7 @@ The cases are in the order of the review, strongest first. "In", "maybe", "out" 
 | 8. Spring Modulith: a failing listener | not a candidate | | before the review |
 | 9. Renames after events are stored | out | | before the review |
 
-Minutes used by the cases marked "in": 22 of 45. The cases marked "maybe" would add 10. Opening and closing are not counted yet.
+Minutes used by the cases marked "in": 22 of 45. The cases marked "maybe" would add 14. Opening and closing are not counted yet.
 
 ## Notes per decision
 
@@ -107,6 +107,14 @@ Not tested: a job with a cron trigger under virtual threads, a real network call
 - **Known to the audience: high** for the `void` half, **medium** for the `Future` half. That an unread `Future` hides its exception is general Java knowledge.
 
 Why it is a maybe: the audience knows the `void` half. The part that may be new is small: an `AsyncUncaughtExceptionHandler` of your own is never called for a method that returns a `Future` (`ownHandlerIsNeverToldAboutTheFailureInTheMethodThatReturnsAFuture`). Shown with only the `Future` half, it would take about 3 minutes.
+
+### Case 14: maybe, leaning towards out
+
+- **Likely in production: medium.** High for teams that use after-commit listeners, on the first day the other system is down. Those teams are assumed to be a minority.
+- **Damage: high.** An order is committed with no stock reserved, and the only trace is one log line (`failingAfterCommitListenerNeverReachesTheCallerAndIsOnlyLogged`).
+- **Known to the audience: medium, close to high.** Whoever chooses "after commit" knows the order cannot be rolled back. That the caller does not even get the exception is less known. Oliver Drotbohm showed this on a stage at SpringOne 2020.
+
+Why it leans towards out: the teams that use these listeners mostly know it, and it sits close to case 8, which is not a candidate. It ranks behind cases 19 and 11 for the remaining minutes.
 
 ### Case 8: not a candidate
 
