@@ -18,7 +18,7 @@ The cases are in the order of the review, strongest first. "In", "maybe", "out" 
 |---|---|---|---|
 | 15. Open-in-view writes a change nobody saved | **in** | 6 | 22 December 2026 |
 | 24. Two requests, two fields, one update lost | **in** | 6 | 22 December 2026 |
-| 3. A read-only caller calls a method that writes | looked at, not decided yet | | |
+| 3. A read-only caller calls a method that writes | **in** | 5 | 22 December 2026 |
 | 19. Constraints on a service method | not yet looked at | | |
 | 13. One stuck scheduled job stops the others | not yet looked at | | |
 | 11. A failure in an `@Async` method | not yet looked at | | |
@@ -33,7 +33,7 @@ The cases are in the order of the review, strongest first. "In", "maybe", "out" 
 | 8. Spring Modulith: a failing listener | not a candidate | | before the review |
 | 9. Renames after events are stored | out | | before the review |
 
-Minutes used by cases: 12 of 45. Opening and closing are not counted yet.
+Minutes used by cases: 17 of 45. Opening and closing are not counted yet.
 
 ## Notes per decision
 
@@ -65,6 +65,16 @@ Evidence, read through the Stack Exchange API on 22 December 2026. Titles and co
 - For the two-field form: no question found, searching by title only.
 
 Not tested: the UPDATE statement itself (the tests read the row), `@DynamicUpdate` when both requests change the same field, and an overlap that the test does not force.
+
+### Case 3: in
+
+- **Likely in production: medium.** It needs a read-only method that calls, through another bean, a method that changes an entity: a visit counter, a "last seen". A test of the writing method alone is green (`calleeOnItsOwnWritesTheVisit`), and the response carries the new value.
+- **Damage: high.** The visit is never counted, and the response says it was (`readOnlyCallerSilentlyDropsCalleeWrite`).
+- **Known to the audience: medium.** That an inner `@Transactional` joins the outer transaction is well known. That the write is then lost without an error is less known, and so is the switch that makes it loud, `setValidateExistingTransaction(true)` (`validationMakesTheWritingCalleeThrowInsideAReadOnlyCaller`).
+
+Evidence: no conference talk found that shows this case, and no Stack Overflow question found for this form, searching by title only on 22 December 2026. Neither proves that the audience does not know it.
+
+Still open, as separate decisions: case 4 as its explanation, case 2 as one slide, and case 7a as the reveal.
 
 ### Case 8: not a candidate
 
