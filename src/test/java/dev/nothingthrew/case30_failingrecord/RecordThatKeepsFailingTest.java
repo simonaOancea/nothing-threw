@@ -122,6 +122,25 @@ class RecordThatKeepsFailingTest {
         assertThat(kafka.valuesIn(TOPIC)).contains("order-8");   // the record itself is still in the topic
     }
 
+    // During the ten attempts the offset is not committed yet. A listener that stops in that window gets the
+    // record again when it starts. Case 33 shows a listener for which this does not hold.
+    @Test
+    void listenerStoppedDuringTheTenAttemptsGetsTheRecordAgainAfterItRestarts() {
+        warehouse.goDown();
+        long offset = kafka.send(TOPIC, "order-13");
+
+        await().until(() -> warehouse.attemptsFor("order-13") >= 2);   // the retries are running
+        MessageListenerContainer container = listeners.getListenerContainer(GROUP);
+        container.stop();
+        assertThat(warehouse.attemptsFor("order-13")).isLessThan(10);
+        assertThat(kafka.committedOffset(GROUP, TOPIC)).isEqualTo(offset);   // not past the record
+
+        warehouse.comeBack();
+        container.start();
+
+        await().untilAsserted(() -> assertThat(warehouse.reserved()).containsExactly("order-13"));
+    }
+
     @Test
     void noKafkaPropertyIsSetInThisApplication() {
         assertThat(KafkaDefaults.springKafkaPropertiesSetIn(environment)).isEmpty();
