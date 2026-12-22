@@ -16,28 +16,30 @@ The order changed on 22 December 2026. Before that the three tests counted the s
 
 The cases are in the order of the review, strongest first. "In", "maybe", "out" and "not a candidate" are decisions. Everything else is still open.
 
-| Case | Status | Minutes (estimate) | Decided on |
-|---|---|---|---|
-| 15. Open-in-view writes a change nobody saved | **in** | 6 | 22 December 2026 |
-| 24. Two requests, two fields, one update lost | **in** | 6 | 22 December 2026 |
-| 3. A read-only caller calls a method that writes | **in** | 5 | 22 December 2026 |
-| 19. Constraints on a service method | **maybe** | 5 | 22 December 2026 |
-| 13. One stuck scheduled job stops the others | **in** | 5 | 22 December 2026 |
-| 11. A failure in an `@Async` method | **maybe** | 5 | 22 December 2026 |
-| 14. A failing after-commit listener | **maybe**, leaning towards out | 4 | 22 December 2026 |
-| 17. `save()` with an id the application assigned | **out** | | 22 December 2026 |
-| 22b. The cache keeps what the database rolled back | **out** | | 22 December 2026 |
-| 10. A RestClient chain that stops at `retrieve()` | **maybe** | 2 | 22 December 2026 |
-| 2. The joining method's settings are ignored | **maybe**, as extra minutes inside case 3 | 2 | 22 December 2026 |
-| 7a. A rollback test hides the read-only bug | **maybe**, as the reveal after case 3 | 3 | 22 December 2026 |
-| 6. No transaction, no listener | **maybe** | 3 | 22 December 2026 |
-| 30. A Kafka record that keeps failing | **in** | 4 | 22 December 2026 |
-| 32, 31, 33, 34, 35, 36 (Kafka) | not looked at yet | | |
-| 5, 4, 29a, 16, 26, 25, 22a, 23, 12, 20, 21, 27, 28, 1, 18, 29b | set aside in the first pass, not confirmed | | |
-| 8. Spring Modulith: a failing listener | not a candidate | | before the review |
-| 9. Renames after events are stored | out | | before the review |
+| Case | Status | Minutes (estimate) | Decided on | Topic |
+|---|---|---|---|---|
+| 15. Open-in-view writes a change nobody saved | **in** | 6 | 22 December 2026 | Database |
+| 24. Two requests, two fields, one update lost | **in** | 6 | 22 December 2026 | Database |
+| 3. A read-only caller calls a method that writes | **in** | 5 | 22 December 2026 | Database |
+| 19. Constraints on a service method | **maybe** | 5 | 22 December 2026 | Validation |
+| 13. One stuck scheduled job stops the others | **in** | 5 | 22 December 2026 | Scheduling |
+| 11. A failure in an `@Async` method | **maybe** | 5 | 22 December 2026 | Async |
+| 14. A failing after-commit listener | **maybe**, leaning towards out | 4 | 22 December 2026 | Events |
+| 17. `save()` with an id the application assigned | **out** | | 22 December 2026 | Database |
+| 22b. The cache keeps what the database rolled back | **out** | | 22 December 2026 | Caching |
+| 10. A RestClient chain that stops at `retrieve()` | **maybe** | 2 | 22 December 2026 | HTTP client |
+| 2. The joining method's settings are ignored | **maybe**, as extra minutes inside case 3 | 2 | 22 December 2026 | Database |
+| 7a. A rollback test hides the read-only bug | **maybe**, as the reveal after case 3 | 3 | 22 December 2026 | Testing |
+| 6. No transaction, no listener | **maybe** | 3 | 22 December 2026 | Events |
+| 30. A Kafka record that keeps failing | **in** | 4 | 22 December 2026 | Kafka |
+| 32, 31, 33, 34, 35, 36 (Kafka) | not looked at yet | | | Kafka |
+| 5, 4, 29a, 16, 26, 25, 22a, 23, 12, 20, 21, 27, 28, 1, 18, 29b | set aside in the first pass, not confirmed | | | mixed |
+| 8. Spring Modulith: a failing listener | not a candidate | | before the review | Events (Spring Modulith) |
+| 9. Renames after events are stored | out | | before the review | Events (Spring Modulith) |
 
 Minutes used by the cases marked "in": 26 of 45. The cases marked "maybe" would add 24. Opening and closing are not counted yet.
+
+The cases marked "in", by topic: Database 17 minutes (cases 15, 24 and 3), Scheduling 5 (case 13), Kafka 4 (case 30).
 
 ## Notes per decision
 
