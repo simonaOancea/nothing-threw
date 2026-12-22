@@ -19,7 +19,7 @@ The cases are in the order of the review, strongest first. "In", "maybe", "out" 
 | 15. Open-in-view writes a change nobody saved | **in** | 6 | 22 December 2026 |
 | 24. Two requests, two fields, one update lost | **in** | 6 | 22 December 2026 |
 | 3. A read-only caller calls a method that writes | **in** | 5 | 22 December 2026 |
-| 19. Constraints on a service method | not yet looked at | | |
+| 19. Constraints on a service method | **maybe** | 5 | 22 December 2026 |
 | 13. One stuck scheduled job stops the others | not yet looked at | | |
 | 11. A failure in an `@Async` method | not yet looked at | | |
 | 14. A failing after-commit listener | not yet looked at | | |
@@ -33,7 +33,7 @@ The cases are in the order of the review, strongest first. "In", "maybe", "out" 
 | 8. Spring Modulith: a failing listener | not a candidate | | before the review |
 | 9. Renames after events are stored | out | | before the review |
 
-Minutes used by cases: 17 of 45. Opening and closing are not counted yet.
+Minutes used by the cases marked "in": 17 of 45. The cases marked "maybe" would add 5. Opening and closing are not counted yet.
 
 ## Notes per decision
 
@@ -75,6 +75,14 @@ Not tested: the UPDATE statement itself (the tests read the row), `@DynamicUpdat
 Evidence: no conference talk found that shows this case, and no Stack Overflow question found for this form, searching by title only on 22 December 2026. Neither proves that the audience does not know it.
 
 Still open, as separate decisions: case 4 as its explanation, case 2 as one slide, and case 7a as the reveal.
+
+### Case 19: maybe
+
+- **Likely in production: medium.** It needs `@Valid` on a service method whose class has no `@Validated`, and a caller that does not come through the controller: an import, a message listener, a scheduled job. Tests on the endpoint stay green (`controllerRejectsTheInvalidSignupWith400`).
+- **Damage: high.** A check is never applied, and an invalid signup is stored (`sameInvalidSignupThroughTheImportIsSavedBecauseNothingChecksTheServiceMethod`).
+- **Known to the audience: medium.** That method validation needs `@Validated` on the class is fairly well known. That a controller checks the same annotation without `@Validated` is less known (`controllerRejectsAnInvalidRequestParameterWith400`).
+
+Why it is a maybe: it is the weakest of the first four on the third test. It competes for the remaining minutes with cases 13, 11, 14 and 17, which were not looked at yet. It would be the first chosen case outside the database.
 
 ### Case 8: not a candidate
 
