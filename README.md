@@ -30,7 +30,7 @@ Docker has to be running. Then:
 ./mvnw test
 ```
 
-That runs 190 tests in about a minute and a half (86 of them belong to cases 1 to 9). Each Spring test context gets its own PostgreSQL container on a random host port, so port 5432 on your machine stays free.
+That runs 194 tests in about a minute and a half (86 of them belong to cases 1 to 9). Each Spring test context gets its own PostgreSQL container on a random host port, so port 5432 on your machine stays free.
 
 ## How the code is laid out
 
@@ -62,7 +62,7 @@ There are two test setups:
 | 4. `readOnly` drops the write | partly | Changed entity, silent: `ReadOnlyWriteTest.readOnlyTransactionSilentlyDropsTheChangeToAManagedEntity`. New entity with IDENTITY, not silent: `newEntityWithIdentityIdIsRejectedByPostgres`. New entity with SEQUENCE, depends: `newEntityWithPooledSequenceIdIsSilentlyDroppedWhileThePoolHasIds`. Over HTTP: `ReadOnlyWriteOverHttpTest.renameEndpointAnswers200WithTheNewNameWhileTheRowKeepsTheOldOne` | Fix: `@Transactional` on the method that writes (`readWriteTransactionOnTheMethodWritesTheChange`). Loud: for a changed entity, nothing I tried inside Spring or Hibernate. Only a test that reads the row. | A setting you wrote (`readOnly = true` on the class). Hibernate carries it out, PostgreSQL enforces it for SQL. |
 | 5. A write after commit goes nowhere | yes | `AfterCommitWriteTest.saveInATransactionalServiceCalledAfterCommitNeverReachesTheDatabase` | Fix: `REQUIRES_NEW` on the service (`requiresNewOnTheServiceWritesTheAuditEntry`). Loud at startup, only when `@Transactional` sits on the listener method itself (`TransactionalListenerRefusedAtStartupTest`). | A framework default, twice: the listener's default phase (after commit) and the service's default propagation (join). |
 | 6. No transaction, no listener | yes | `NoTransactionNoListenerTest.eventPublishedWithoutATransactionNeverReachesTheListener` | Runs anyway: `fallbackExecution = true`. Loud: `Propagation.MANDATORY` on the publisher, or a listener that checks for a transaction itself. In the log: one DEBUG line. | A framework default (`fallbackExecution = false`) meeting a consequence of your own design (publishing outside a transaction). |
-| 7. Tests that roll back hide commit-time behaviour | partly | Green while wrong: `RollbackTestHidesTheReadOnlyBugTest.naturalRollbackTestIsGreen_theRenameLooksLikeItWorks` | For that test, an explicit flush and committing the test transaction do **not** make it fail. Only running without the test transaction does. Flush and commit do work for the constraint scenario from Spring's reference (`RollbackTestHidesTheConstraintViolationTest`). | A setting you wrote (`@Transactional` on the test). It overrides the service's setting, and it rolls back by framework default. |
+| 7. Tests that roll back hide commit-time behaviour | partly | Green while wrong: `RollbackTestHidesTheReadOnlyBugTest.naturalRollbackTestIsGreen_theRenameLooksLikeItWorks`, and for case 3 `RollbackTestHidesTheReadOnlyCallerBugTest.naturalRollbackTestIsGreen_theVisitLooksCounted` | For that test, an explicit flush and committing the test transaction do **not** make it fail. Only running without the test transaction does. Flush and commit do work for the constraint scenario from Spring's reference (`RollbackTestHidesTheConstraintViolationTest`). | A setting you wrote (`@Transactional` on the test). It overrides the service's setting, and it rolls back by framework default. |
 | 8. Spring Modulith: a failing listener | yes | `ModulithDefaultsTest.failingListenerLeavesAFailedPublicationWhileTheCallerSeesNothing`, `nothingRetriesTheFailedPublicationByDefault` | You switch on what you need: `FailedEventPublications.resubmit(…)`, the staleness monitor, republish on restart, an abandon policy. One test class each. | A framework default. The reference documents it as a design choice. |
 | 9. Renames after events are stored | yes | `RenamesAfterEventsAreStoredTest` (field, listener method, event class) | Catch it before production: `StoredEventContractTest`. Rename-proof listener id: `@ApplicationModuleListener(id = "…")`. | A consequence of your own design: stored rows hold class, method and field names. |
 | 10. A RestClient chain that stops at `retrieve()` | yes | `RetrieveAloneSendsNothingTest.chainThatStopsAtRetrieveNeverSendsTheRequest` | Fix: a terminal operation, `.toBodilessEntity()` (`sameChainWithATerminalOperationSendsIt`). Loud: nothing at runtime. `retrieve()` carries `@CheckReturnValue` for tools that read it (not tested). | A framework default: the request is only described until something asks for the response. |
@@ -323,6 +323,15 @@ Then each change to that test:
 So for this bug, flushing and committing do not help. The test transaction itself changes what the service does. Only taking it away shows the real behaviour.
 
 "Fails" is asserted as: the natural assertion throws `AssertionError`. The suite stays green.
+
+**The same holds for case 3.** Added on 22 December 2026. `showProfile()` is `readOnly = true` and loses the visit that the method it calls records. The natural test calls `showProfile()` and reads the visits back through the repository (`RollbackTestHidesTheReadOnlyCallerBugTest`).
+
+| Change to the natural test | Does it fail now? | Test |
+|---|---|---|
+| None | No. Green. | `naturalRollbackTestIsGreen_theVisitLooksCounted` |
+| Add an explicit `flush()` and `clear()` | No. Still green. | `addingAnExplicitFlushKeepsItGreen` |
+| Commit the test transaction with `TestTransaction` | No. Still green, and the visit is really counted. That never happens in production. | `committingTheTestTransactionKeepsItGreen_andReallyCountsTheVisit` |
+| Remove `@Transactional` from the test | Yes. | `withoutATestTransactionTheNaturalAssertionFails` |
 
 ### 7b. The scenario from Spring's testing reference
 
