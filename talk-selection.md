@@ -1,14 +1,16 @@
 # Which cases go into the talk
 
-The project has 29 cases. The talk can show six or seven. This file records the choice, one decision at a time.
+The project has 29 cases, and seven more about Kafka (30 to 36) on the `kafka-cases` branch. The talk can show six or seven. This file records the choice, one decision at a time.
 
-A case earns a place when all three are true:
+A case earns a place by these tests, in this order:
 
-1. It is likely to happen in production.
+1. Most teams have this in their code today. This test counts most.
 2. It does real damage.
-3. The audience does not already know it.
+3. The audience does not already know it. This test only decides between two cases that are equally common.
 
 And it has to fit the title: no exception reaches the caller.
+
+The order changed on 22 December 2026. Before that the three tests counted the same, and the first one read "it is likely to happen in production". Every decision before case 30 was made under the old rule.
 
 ## The list
 
@@ -29,11 +31,13 @@ The cases are in the order of the review, strongest first. "In", "maybe", "out" 
 | 2. The joining method's settings are ignored | **maybe**, as extra minutes inside case 3 | 2 | 22 December 2026 |
 | 7a. A rollback test hides the read-only bug | **maybe**, as the reveal after case 3 | 3 | 22 December 2026 |
 | 6. No transaction, no listener | **maybe** | 3 | 22 December 2026 |
+| 30. A Kafka record that keeps failing | **in** | 4 | 22 December 2026 |
+| 32, 31, 33, 34, 35, 36 (Kafka) | not looked at yet | | |
 | 5, 4, 29a, 16, 26, 25, 22a, 23, 12, 20, 21, 27, 28, 1, 18, 29b | set aside in the first pass, not confirmed | | |
 | 8. Spring Modulith: a failing listener | not a candidate | | before the review |
 | 9. Renames after events are stored | out | | before the review |
 
-Minutes used by the cases marked "in": 22 of 45. The cases marked "maybe" would add 24. Opening and closing are not counted yet.
+Minutes used by the cases marked "in": 26 of 45. The cases marked "maybe" would add 24. Opening and closing are not counted yet.
 
 ## Notes per decision
 
@@ -171,3 +175,40 @@ Keeping a failed event in its table until you retry it is a documented design ch
 ### Case 9: out
 
 It is about renaming stored events, not about quiet behaviour.
+
+### The rule: "most teams have this in their code" now counts most
+
+Decided on 22 December 2026, after the Kafka investigation. The reason: a talk of rare cases that nobody has heard of is worth less than a talk of common ones, even when part of the room already knows them.
+
+What it changes:
+
+- A case is rated first by one question: do you have this unless you did something about it?
+- "The audience does not already know it" no longer keeps a common case out.
+- Cases 11, 14 and 6 are "maybe" mainly because the audience knows them. They were rated under the old rule and have not been looked at again.
+
+Shares of public files on GitHub that keep the default, counted on 22 December 2026. They are rough: files and not projects, and one configuration file serves many classes, so the shares are too high. They separate common from rare, no more.
+
+- An entity without `@Version` (case 24): 97% of 5,980,160 files with `@Entity`.
+- `@Async` without an `AsyncUncaughtExceptionHandler` (case 11): 91% of 121,344.
+- A Kafka listener without an error handler (case 30): about 90% of 101,376.
+- `kafkaTemplate.send(` without `whenComplete` in the same file (case 32): about 89% of 74,880. Reading the future with `.get()` could not be counted.
+- One scheduler thread (case 13): 88% of 151,296 files with `@EnableScheduling`.
+- Open-in-view left on (case 15): about 84%, from 192,256 files that switch it off against 1,196,032 that name `spring-boot-starter-data-jpa`.
+- A batch listener at all (case 31): about 3% of the files with `@KafkaListener`.
+
+### Case 30: in
+
+The first case decided under the new rule. It is on the `kafka-cases` branch.
+
+- **Most teams have it: high, among teams that use Kafka.** You have it unless you defined an error handler. How many Spring teams use Kafka at all is not counted.
+- **Damage: high.** After ten attempts the record is logged, the consumer group's offset moves past it, and the work for it never happens (`afterTenFailedAttemptsTheRecordIsLoggedAndTheGroupsOffsetMovesPastIt`). A restart does not bring it back (`whenTheWarehouseIsBackNobodyTriesTheSkippedRecordAgain_notEvenAfterTheListenerRestarts`).
+- **Known to the audience: medium, close to high.** The reference says it in one sentence. Less known: the ten attempts are over in about 4.6 seconds, so an outage longer than that loses every record that arrives during it.
+
+Evidence that people hit it, read through the Stack Exchange API on 22 December 2026:
+
+- [My Kafka consumer retry for 10 times abnormally](https://stackoverflow.com/questions/76127013): score 4, 9,371 views. The asker sent one record and the listener received it ten times.
+- [Dead letter queue (DLQ) for Kafka with spring-kafka](https://stackoverflow.com/questions/49507709): score 24, 46,453 views.
+
+The one change that keeps the record: a dead-letter topic, which is one bean (`RecordThatKeepsFailingWithADeadLetterTopicTest`). It does not make the failure loud.
+
+Not tested: a pause between the attempts, `@RetryableTopic`, and what happens when the send to the dead-letter topic fails. Case 31 (one bad record in a batch) could be an extra minute inside this case. That is not decided.
