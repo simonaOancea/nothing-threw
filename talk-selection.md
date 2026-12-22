@@ -21,7 +21,7 @@ The cases are in the order of the review, strongest first. "In", "maybe", "out" 
 | 3. A read-only caller calls a method that writes | **in** | 5 | 22 December 2026 |
 | 19. Constraints on a service method | **maybe** | 5 | 22 December 2026 |
 | 13. One stuck scheduled job stops the others | **in** | 5 | 22 December 2026 |
-| 11. A failure in an `@Async` method | not yet looked at | | |
+| 11. A failure in an `@Async` method | **maybe** | 5 | 22 December 2026 |
 | 14. A failing after-commit listener | not yet looked at | | |
 | 17. `save()` with an id the application assigned | not yet looked at | | |
 | 22b. The cache keeps what the database rolled back | not yet looked at | | |
@@ -33,7 +33,7 @@ The cases are in the order of the review, strongest first. "In", "maybe", "out" 
 | 8. Spring Modulith: a failing listener | not a candidate | | before the review |
 | 9. Renames after events are stored | out | | before the review |
 
-Minutes used by the cases marked "in": 22 of 45. The cases marked "maybe" would add 5. Opening and closing are not counted yet.
+Minutes used by the cases marked "in": 22 of 45. The cases marked "maybe" would add 10. Opening and closing are not counted yet.
 
 ## Notes per decision
 
@@ -99,6 +99,14 @@ Evidence that teams keep the default, from GitHub's code search on 22 December 2
 Evidence that the single thread is known: [Does spring @Scheduled annotated methods runs on different threads?](https://stackoverflow.com/questions/21993464), score 117, 125,846 views, as read on 20 December 2026.
 
 Not tested: a job with a cron trigger under virtual threads, a real network call without a timeout, and a hang longer than two seconds.
+
+### Case 11: maybe
+
+- **Likely in production: high** for the `void` half: any application that sends mail with `@Async`, on a day the mail server is down. **Medium** for the `Future` half, which needs a method that returns a `Future` and a caller that ignores it.
+- **Damage: high.** A message never goes out (`failureInAnAsyncVoidMethodNeverReachesTheCallerAndIsOnlyLogged`). With a `Future` nobody reads, there is not even a log line (`failureInAnAsyncMethodThatReturnsAFutureIsNotEvenLoggedWhenNobodyReadsTheFuture`).
+- **Known to the audience: high** for the `void` half, **medium** for the `Future` half. That an unread `Future` hides its exception is general Java knowledge.
+
+Why it is a maybe: the audience knows the `void` half. The part that may be new is small: an `AsyncUncaughtExceptionHandler` of your own is never called for a method that returns a `Future` (`ownHandlerIsNeverToldAboutTheFailureInTheMethodThatReturnsAFuture`). Shown with only the `Future` half, it would take about 3 minutes.
 
 ### Case 8: not a candidate
 
