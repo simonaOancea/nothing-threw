@@ -26,14 +26,14 @@ The cases are in the order of the review, strongest first. "In", "maybe", "out" 
 | 17. `save()` with an id the application assigned | **out** | | 22 December 2026 |
 | 22b. The cache keeps what the database rolled back | **out** | | 22 December 2026 |
 | 10. A RestClient chain that stops at `retrieve()` | **maybe** | 2 | 22 December 2026 |
-| 2. The joining method's settings are ignored | not yet looked at | | |
+| 2. The joining method's settings are ignored | **maybe**, as extra minutes inside case 3 | 2 | 22 December 2026 |
 | 7a. A rollback test hides the read-only bug | not yet looked at | | |
 | 6. No transaction, no listener | not yet looked at | | |
 | 5, 4, 29a, 16, 26, 25, 22a, 23, 12, 20, 21, 27, 28, 1, 18, 29b | set aside in the first pass, not confirmed | | |
 | 8. Spring Modulith: a failing listener | not a candidate | | before the review |
 | 9. Renames after events are stored | out | | before the review |
 
-Minutes used by the cases marked "in": 22 of 45. The cases marked "maybe" would add 16. Opening and closing are not counted yet.
+Minutes used by the cases marked "in": 22 of 45. The cases marked "maybe" would add 18. Opening and closing are not counted yet.
 
 ## Notes per decision
 
@@ -133,6 +133,16 @@ It is unlikely: it needs Spring's cache annotations, a `@CachePut` inside a larg
 Why it is a maybe: it fails the first test, but it takes about 2 minutes and is the shortest way to show what the title means. It could sit inside the opening and cost no case minutes.
 
 Not tested: whether an IDE or a build warns about the ignored result of `retrieve()`.
+
+### Case 2: maybe, as extra minutes inside case 3
+
+It is the rule behind case 3, shown for the other settings: a method that joins its caller's transaction loses its own isolation level, timeout and read-only flag (`JoinedSettingsTest`).
+
+- **Likely in production: medium at most.** An explicit isolation level or timeout is assumed to be rare.
+- **Damage: medium.** A protection is never applied. The tests show which setting is in force, not a wrong row.
+- **Known to the audience: low.** No conference talk found that shows it, or the switch.
+
+What it would add to case 3: `setValidateExistingTransaction(true)` catches only two of the four mismatches. A dropped timeout stays silent even with the switch on (`JoinedSettingsWithValidationTest`). The table of four rows is one slide.
 
 ### Case 8: not a candidate
 
