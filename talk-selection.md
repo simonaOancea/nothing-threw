@@ -23,7 +23,7 @@ The cases are in the order of the review, strongest first. "In", "maybe", "out" 
 | 13. One stuck scheduled job stops the others | **in** | 5 | 22 December 2026 |
 | 11. A failure in an `@Async` method | **maybe** | 5 | 22 December 2026 |
 | 14. A failing after-commit listener | **maybe**, leaning towards out | 4 | 22 December 2026 |
-| 17. `save()` with an id the application assigned | not yet looked at | | |
+| 17. `save()` with an id the application assigned | **out** | | 22 December 2026 |
 | 22b. The cache keeps what the database rolled back | not yet looked at | | |
 | 10. A RestClient chain that stops at `retrieve()` | not yet looked at | | |
 | 2. The joining method's settings are ignored | not yet looked at | | |
@@ -115,6 +115,10 @@ Why it is a maybe: the audience knows the `void` half. The part that may be new 
 - **Known to the audience: medium, close to high.** Whoever chooses "after commit" knows the order cannot be rolled back. That the caller does not even get the exception is less known. Oliver Drotbohm showed this on a stage at SpringOne 2020.
 
 Why it leans towards out: the teams that use these listeners mostly know it, and it sits close to case 8, which is not a candidate. It ranks behind cases 19 and 11 for the remaining minutes.
+
+### Case 17: out
+
+It fails the first test. The change is lost every time, not only on a bad day, so anyone who looks at the row finds it before release (`changeMadeAfterSaveIsLostWhenTheIdWasAssignedByTheApplication`). The damage is real and the explanation is new to many, but that does not make up for it.
 
 ### Case 8: not a candidate
 
