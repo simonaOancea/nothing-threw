@@ -10,23 +10,36 @@ A case earns a place when all three are true:
 
 And it has to fit the title: no exception reaches the caller.
 
-## Decisions
+## The list
 
-| Case | Decision | Minutes (estimate) | Decided on |
+The cases are in the order of the review, strongest first. "In", "maybe", "out" and "not a candidate" are decisions. Everything else is still open.
+
+| Case | Status | Minutes (estimate) | Decided on |
 |---|---|---|---|
 | 15. Open-in-view writes a change nobody saved | **in** | 6 | 22 December 2026 |
+| 24. Two requests, two fields, one update lost | **in** | 6 | 22 December 2026 |
+| 3. A read-only caller calls a method that writes | looked at, not decided yet | | |
+| 19. Constraints on a service method | not yet looked at | | |
+| 13. One stuck scheduled job stops the others | not yet looked at | | |
+| 11. A failure in an `@Async` method | not yet looked at | | |
+| 14. A failing after-commit listener | not yet looked at | | |
+| 17. `save()` with an id the application assigned | not yet looked at | | |
+| 22b. The cache keeps what the database rolled back | not yet looked at | | |
+| 10. A RestClient chain that stops at `retrieve()` | not yet looked at | | |
+| 2. The joining method's settings are ignored | not yet looked at | | |
+| 7a. A rollback test hides the read-only bug | not yet looked at | | |
+| 6. No transaction, no listener | not yet looked at | | |
+| 5, 4, 29a, 16, 26, 25, 22a, 23, 12, 20, 21, 27, 28, 1, 18, 29b | set aside in the first pass, not confirmed | | |
 | 8. Spring Modulith: a failing listener | not a candidate | | before the review |
 | 9. Renames after events are stored | out | | before the review |
 
-Minutes used by cases: 6 of 45. Opening and closing are not counted yet.
-
-Every other case is not decided yet.
+Minutes used by cases: 12 of 45. Opening and closing are not counted yet.
 
 ## Notes per decision
 
-### Case 15: in
+The ratings in these notes are judgement from the review, not findings.
 
-The three ratings are judgement from the review, not findings.
+### Case 15: in
 
 - **Likely in production: medium.** `spring.jpa.open-in-view` is on by default. The damage also needs request code that changes a loaded entity outside a transaction, and a later read-write transaction in the same request. A test that calls the service directly does not see it (`sameMethodCalledOutsideAWebRequestLeavesTheNameAlone`).
 - **Damage: high.** A GET request overwrites the customer's name (`getRequestThatOnlyShowsACardOverwritesTheNameInTheDatabase`).
@@ -38,6 +51,20 @@ Evidence that people hit it, read through the Stack Exchange API on 22 December 
 - [When does a object become detached in Spring Data JPA?](https://stackoverflow.com/questions/51156727): score 1, 1,190 views. A service without `@Transactional` finds its loaded entity still managed. The accepted answer names `spring.jpa.open-in-view`.
 
 Both reports have the same shape: a loaded entity is changed, then something else is saved. Neither changed an entity "for display", as the example in this project does.
+
+### Case 24: in
+
+- **Likely in production: high.** It needs an entity without `@Version` and two transactions that overlap on one row. A test that runs one request after the other cannot see it.
+- **Damage: high.** The new phone number is replaced by the old one, and both callers are told it worked (`changeToTheEmailSilentlyUndoesTheOtherRequestsChangeToThePhone`).
+- **Known to the audience: medium.** The plain lost update and `@Version` are well known. That two requests changing different fields still collide is less known.
+
+Evidence, read through the Stack Exchange API on 22 December 2026. Titles and counts only, the questions were not read:
+
+- [Default @Transactional in spring and the default lost update](https://stackoverflow.com/questions/49365965): score 8, 5,050 views.
+- [The Lost Update - Java, Spring and JPA](https://stackoverflow.com/questions/46180196): score 4, 1,739 views.
+- For the two-field form: no question found, searching by title only.
+
+Not tested: the UPDATE statement itself (the tests read the row), `@DynamicUpdate` when both requests change the same field, and an overlap that the test does not force.
 
 ### Case 8: not a candidate
 
