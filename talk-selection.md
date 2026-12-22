@@ -25,7 +25,7 @@ The cases are in the order of the review, strongest first. "In", "maybe", "out" 
 | 14. A failing after-commit listener | **maybe**, leaning towards out | 4 | 22 December 2026 |
 | 17. `save()` with an id the application assigned | **out** | | 22 December 2026 |
 | 22b. The cache keeps what the database rolled back | **out** | | 22 December 2026 |
-| 10. A RestClient chain that stops at `retrieve()` | not yet looked at | | |
+| 10. A RestClient chain that stops at `retrieve()` | **maybe** | 2 | 22 December 2026 |
 | 2. The joining method's settings are ignored | not yet looked at | | |
 | 7a. A rollback test hides the read-only bug | not yet looked at | | |
 | 6. No transaction, no listener | not yet looked at | | |
@@ -33,7 +33,7 @@ The cases are in the order of the review, strongest first. "In", "maybe", "out" 
 | 8. Spring Modulith: a failing listener | not a candidate | | before the review |
 | 9. Renames after events are stored | out | | before the review |
 
-Minutes used by the cases marked "in": 22 of 45. The cases marked "maybe" would add 14. Opening and closing are not counted yet.
+Minutes used by the cases marked "in": 22 of 45. The cases marked "maybe" would add 16. Opening and closing are not counted yet.
 
 ## Notes per decision
 
@@ -123,6 +123,16 @@ It fails the first test. The change is lost every time, not only on a bad day, s
 ### Case 22b: out
 
 It is unlikely: it needs Spring's cache annotations, a `@CachePut` inside a larger transaction, and a failure after the put. It also fits the title only partly, because the caller of the failed sale does get the exception (`cacheKeepsThePriceThatTheDatabaseRolledBack`). Only the later readers get the wrong price without a word.
+
+### Case 10: maybe
+
+- **Likely in production: low.** The request is never sent, from the first day, so anyone who looks at the partner's side once finds it. It survives only where nobody watches the other side (`chainThatStopsAtRetrieveNeverSendsTheRequest`).
+- **Damage: high.** A message never goes out, and no error can ever show it (`chainThatStopsAtRetrieveDoesNotNoticeAPartnerThatAnswers500`).
+- **Known to the audience: low.** `RestClient` has been out since Spring Framework 6.1.0, released on 16 November 2023, so the client itself is known. That the chain sends nothing without a terminal operation is probably not.
+
+Why it is a maybe: it fails the first test, but it takes about 2 minutes and is the shortest way to show what the title means. It could sit inside the opening and cost no case minutes.
+
+Not tested: whether an IDE or a build warns about the ignored result of `retrieve()`.
 
 ### Case 8: not a candidate
 
