@@ -13,7 +13,7 @@ public final class Listeners {
     private Listeners() {
     }
 
-    // A new consumer group starts at the end of its topic by default (case 33). So a test must not send
+    // A new consumer group starts at the end of its topic by default (case 34). So a test must not send
     // before the listener has its partition, or the listener would never see the record.
     public static void awaitAssignment(KafkaListenerEndpointRegistry registry, String listenerId) {
         MessageListenerContainer container = registry.getListenerContainer(listenerId);

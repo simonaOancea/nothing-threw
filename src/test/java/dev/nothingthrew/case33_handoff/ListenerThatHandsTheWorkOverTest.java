@@ -155,6 +155,10 @@ class ListenerThatHandsTheWorkOverTest {
 
     // What differs from case 30: the group's offset moves past the record after the FIRST failed attempt,
     // while the other nine are still to come. A listener that stops in that window does not get the record back.
+    //
+    // This is listed in the README as a possible bug, not as part of the case. It is reported upstream as
+    // https://github.com/spring-projects/spring-kafka/issues/5027 (open on 22 December 2026). If a later
+    // version fixes it, this test fails, and that is the signal to delete it.
     @Test
     void returningTheFuture_theOffsetIsCommittedAfterTheFirstFailure_soAListenerStoppedDuringTheRetriesLosesTheRecord(
             CapturedOutput output) throws InterruptedException {

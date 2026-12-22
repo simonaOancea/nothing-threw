@@ -1,8 +1,8 @@
 # nothing-threw
 
-Situations in a Spring Boot application where something goes wrong and no exception reaches the caller. Cases 1 to 9 are the original nine. Cases 10 to 29 were added on the `more-cases` branch on 20 December 2026.
+Situations in a Spring Boot application where something goes wrong and no exception reaches the caller. Cases 1 to 9 are the original nine. Cases 10 to 29 were added on the `more-cases` branch on 20 December 2026. Cases 30 to 36 are about Apache Kafka and were added on the `kafka-cases` branch on 22 December 2026.
 
-Each one is a claim, not a fact. Every claim is checked by tests that run against a real PostgreSQL and read the database directly. Where a claim did not hold, the test asserts what happened instead, and the README says so.
+Each one is a claim, not a fact. Every claim is checked by tests that run against a real PostgreSQL and read the database directly. The Kafka cases run against a real Kafka broker as well, and look at it from outside the application. Where a claim did not hold, the test asserts what happened instead, and the README says so.
 
 This project does not argue that a case is a pitfall, or that it is just a setting you are meant to choose. Each section shows what happens, which test shows it, and who decided it.
 
@@ -20,6 +20,8 @@ Looked up on start.spring.io and Maven Central on 19 December 2026. All are the 
 - PostgreSQL 17 (`postgres:17-alpine`), started by Testcontainers 2.0.5
 - JUnit 6.1.3, Jackson 3.1.9
 - Hibernate Validator 9.1.6.Final and Spring Boot's cache starter, added for cases 19 to 22 (`spring-boot-starter-validation`, `spring-boot-starter-cache`)
+- Spring for Apache Kafka 4.2.1 and the Kafka client (`kafka-clients`) 4.4.0, added for cases 30 to 36 with `spring-boot-starter-kafka`. Both versions are the ones Spring Boot 4.2.1 manages.
+- Apache Kafka 4.4.0 as the broker (`apache/kafka:4.4.0`), started by the Testcontainers module `testcontainers-kafka` 2.0.5
 - Maven, through the wrapper
 
 ## How to run the tests
@@ -30,7 +32,7 @@ Docker has to be running. Then:
 ./mvnw test
 ```
 
-That runs 194 tests in about a minute and a half (86 of them belong to cases 1 to 9). Each Spring test context gets its own PostgreSQL container on a random host port, so port 5432 on your machine stays free.
+That runs 250 tests in about four and three quarter minutes (86 of them belong to cases 1 to 9, 56 to the Kafka cases). Before the Kafka cases it was 194 tests in about a minute and a half: the Kafka tests take about three minutes of their own, because a record that keeps failing takes about five seconds each time. Each Spring test context gets its own PostgreSQL container on a random host port, so port 5432 on your machine stays free. The same holds for the Kafka broker and port 9092.
 
 ## How the code is laid out
 
@@ -45,6 +47,14 @@ Three conventions were added with cases 10 to 29:
 - **Beans that would disturb other cases.** Scheduled jobs (case 13) and new transactional event listeners (cases 14, 26 and 29) are not `@Component`s either. A scheduled job would run in every other case's tests, and case 9 keeps a checked-in list of every transactional listener. Their own tests add them with `@Import`. On a slide they would be ordinary `@Component`s.
 - **Leads that were dropped.** `leads_dropped` holds tests for leads that were checked and not kept as cases.
 
+Five more were added with the Kafka cases:
+
+- **No Kafka listener is a `@Component`.** A listener would start in every other case's tests and look for a broker. Each Kafka test adds its listeners with `@Import`. With no listener and no `NewTopic` bean, Spring Boot's Kafka auto-configuration opens no connection, so cases 1 to 29 run as before. In the full run of 22 December 2026, none of the 63 test classes of the other cases logged a line that mentions Kafka.
+- **A broker of its own.** `@KafkaTest` (in `src/test/java/dev/nothingthrew/kafka`) starts the whole application with PostgreSQL and one real broker per test class, from `KafkaTestcontainersConfiguration`, which is kept apart from `TestcontainersConfiguration`. The application is closed after each Kafka test class (`@DirtiesContext`), so its listeners do not keep running under later tests.
+- **A look from outside.** `KafkaFromOutside` has a plain Kafka producer, consumer and admin client of its own. Tests send with it, read topics with it, and ask the broker for the offset a consumer group has committed. No result is checked through the `KafkaTemplate` or the listener under test.
+- **A default has to be the default.** A test class that claims "by default" has a test named `noKafkaPropertyIsSet…`, which fails if the application sets any `spring.kafka` property. The broker's address comes through `@ServiceConnection`, not through a property. Where a class does set a property, its comment says which and why. Three classes pass an address as `spring.kafka.bootstrap-servers` instead: two have a broker of their own that the test kills or configures, and one has no broker at all.
+- **Waiting without a property.** A new consumer group starts at the end of its topic (case 34). So a test waits until its listener has a partition before it sends anything, and does not set `auto-offset-reset` to get around that.
+
 There are two test setups:
 
 - `@PlainSpringTest` starts the application with Spring Modulith's event publication registry switched off (`src/test/resources/plain-spring.properties`). Cases 1 to 7 use it, because they are claims about Spring Framework and Hibernate. With the registry on, Modulith tracks every `@TransactionalEventListener`, not only its own.
@@ -52,7 +62,7 @@ There are two test setups:
 
 ## Summary
 
-"Who decided" uses four answers: a setting you wrote, a setting overridden by other code, a framework default, or a consequence of your own design.
+"Who decided" uses four answers: a setting you wrote, a setting overridden by other code, a framework default, or a consequence of your own design. The Kafka cases add a fifth: a default of the Kafka client that Spring Boot carries.
 
 | Case | Reproduced? | The test that proves it | The change that makes it loud or fixes it | Who decided the behaviour you got |
 |---|---|---|---|---|
@@ -85,6 +95,13 @@ There are two test setups:
 | 27. An event with a type parameter | yes | `GenericEventTest.eventWithATypeParameterReachesNoListenerAtAll` | Fix: `ResolvableTypeProvider` on the event, or one event class per type | A consequence of your own design meeting Java's type erasure. Documented. |
 | 28. Plain SQL after commit, with auto-commit off | yes | `PlainSqlAfterCommitWithoutAutoCommitTest.withAutoCommitOffInThePoolThePlainSqlWriteAfterCommitIsLostToo` | As in case 5: `REQUIRES_NEW` (not tested again here) | A setting you wrote, which changes what case 5 found. |
 | 29. Work on another thread | yes | `WorkOnAnotherThreadTest.asyncMethodCalledInsideTheTransactionCannotFindTheOrderAndNoConfirmationGoesOut`, `ordersSavedOnTheThreadsOfAParallelStreamSurviveTheRollback` | Fix: hand over after the commit; a plain loop | A consequence of your own design: the work left the thread that holds the transaction. |
+| 30. A Kafka record that keeps failing | yes | `RecordThatKeepsFailingTest.afterTenFailedAttemptsTheRecordIsLoggedAndTheGroupsOffsetMovesPastIt`, `whenTheWarehouseIsBackNobodyTriesTheSkippedRecordAgain_notEvenAfterTheListenerRestarts` | Kept, not loud: a dead-letter topic (`RecordThatKeepsFailingWithADeadLetterTopicTest`). | A framework default: ten attempts, no pause, then a log line. |
+| 31. One bad record in a batch | yes | `OneBadRecordInABatchTest.oneBadLineMakesTheListenerDiscardTheWholeBatchAfterTenAttempts`, `namingTheBadRecordInsideOneTransactionLosesTheGoodLinesBeforeIt` | Fix: `BatchListenerFailedException` with one transaction per record (`namingTheBadRecordWithOneTransactionPerLineLosesOnlyTheBadLine`). A dead-letter topic gets the good records too. | A framework default, and in the second test a consequence of your own design. |
+| 32. A failed send | yes | `FailedSendTest.whenTheBrokerRefusesTheRecordTheCallerSeesNothingAndTheFailureIsOnlyLogged`, `waitingForTheFutureInAnAfterCommitListenerStillTellsTheCallerNothing`, `SendWhenTheBrokerStopsAnsweringTest`, `FailedSendInsideAListenerTest` | Loud: wait for the future before the commit (`waitingForTheFutureBeforeTheCommitReachesTheCallerAndRollsTheOrderBack`), or inside a Kafka listener. After the commit: nothing. | A framework default, two defaults of the Kafka client that Spring Boot carries, and a consequence of your own design. |
+| 33. A Kafka listener that hands the work to another thread | yes | `ListenerThatHandsTheWorkOverTest.failureOnTheOtherThreadComesAfterTheRecordCountsAsConsumed_oneAttemptAndOneLogLine`, `withAFutureNobodyReadsThereIsNotEvenALogLine` | Return the future to the container, which leads to case 30 (`returningTheFutureHandsTheFailureToTheErrorHandler_tenAttemptsAndThenTheLogLineOfCase30`). | A consequence of your own design. |
+| 34. A consumer group without stored offsets | yes | `NewConsumerGroupTest.recordsThatWereInTheTopicBeforeTheGroupFirstStartedAreNeverRead`, `whenTheGroupsStoredOffsetsAreGoneTheListenerStartsAtTheEndAgainAndSkipsWhatArrivedMeanwhile` | Fix: `spring.kafka.consumer.auto-offset-reset=earliest`, which sends everything again when the offsets are gone (`NewConsumerGroupThatStartsAtTheBeginningTest`). Loud: nothing. | A default of the Kafka client that Spring Boot carries. |
+| 35. An `Error` in a Kafka listener | yes | `ListenerStoppedByAnErrorTest.errorInTheListenerStopsItsContainerWhileTheApplicationStaysUp`, `startingTheListenerAgainStopsItAgainAtTheSameRecord` | Visible: an `@EventListener` for `ConsumerStoppedEvent`. Nothing tried keeps the listener running. | A framework default, documented. |
+| 36. A send inside a database transaction that rolls back | yes, but the caller is told | `SendInsideATransactionThatRollsBackTest.whenThePaymentIsDeclinedTheCallerGetsTheExceptionTheOrderIsRolledBackAndTheMessageIsOutAnyway`, `SendInsideAKafkaTransactionThatRollsBackTest.whenThePaymentIsDeclinedAfterAWhileAConsumerWithDefaultSettingsReceivesTheOrderThatWasRolledBack` | Fix on the consumer's side: `isolation.level=read_committed`. | A consequence of your own design. With Kafka transactions, a default of the Kafka client that Spring Boot carries. |
 
 ---
 
@@ -1139,6 +1156,323 @@ Two ways a transactional method hands work to another thread.
 
 ---
 
+## Case 30. A Kafka record that keeps failing
+
+`ReserveStock` is a `@KafkaListener`. It reserves stock in a warehouse system, and the warehouse is down.
+
+**What you'd expect.** The record comes back until the work is done. Kafka delivers at least once.
+
+**What happens.** The listener is called ten times, with no pause that Spring adds. Then the record is logged, and the consumer group's offset moves past it.
+
+- `whenTheWarehouseIsUpTheStockIsReserved`: the test a team would naturally write. It is green.
+- `afterTenFailedAttemptsTheRecordIsLoggedAndTheGroupsOffsetMovesPastIt`: ten attempts, no stock reserved, and the offset that the group has committed, read from the broker, is one past the record. The log has one ERROR line: "Backoff FixedBackOffExecution[interval=0, currentAttempts=10, maxAttempts=9] exhausted for orders.placed-0@…".
+- `whenTheWarehouseIsBackNobodyTriesTheSkippedRecordAgain_notEvenAfterTheListenerRestarts`: the warehouse comes back and the listener is stopped and started. The next record is processed. For the two seconds the test waits, the skipped record is not tried again. It is still in the topic. No listener of this group will read it.
+- `listenerStoppedDuringTheTenAttemptsGetsTheRecordAgainAfterItRestarts`: the offset moves only after the tenth attempt. A listener that stops earlier gets the record again.
+- `noKafkaPropertyIsSetInThisApplication`.
+
+**How long the ten attempts take.** About 4.6 seconds in the runs here (between 4,559 and 4,585 ms in five runs, printed by the second test, which asserts only "less than 30 seconds"). The configured pause between attempts is 0. My reading is that the time comes from the consumer waiting for its fetch after each seek (`fetch.max.wait.ms`, 500 ms by default). That reading is not tested. So an outage of the warehouse that lasts longer than about five seconds loses the record.
+
+**Why.** The Spring for Apache Kafka reference, [DefaultErrorHandler](https://docs.spring.io/spring-kafka/reference/kafka/annotation-error-handling.html#default-eh):
+
+> The error handler can recover (skip) a record that keeps failing. By default, after ten failures, the failed record is logged (at the `ERROR` level).
+
+And about its default back-off, on the same page:
+
+> For a record listener, this will retry a delivery up to 2 times (3 delivery attempts) with a back off of 1 second, instead of the default configuration (`FixedBackOff(0L, 9)`). Failures are simply logged after retries are exhausted.
+
+No reason for ten attempts or for the missing pause is stated there, or in the javadoc of [`DefaultErrorHandler`](https://github.com/spring-projects/spring-kafka/blob/v4.2.1/spring-kafka/src/main/java/org/springframework/kafka/listener/DefaultErrorHandler.java) ("the default back off (9 retries, no delay)").
+
+**Read.** `case30_failingrecord/ReserveStock.java`. `Warehouse.java` stands in for the warehouse.
+
+**The change.** A dead-letter topic: one bean, `deadletter/DeadLetterTopic.java`. Spring Boot hands a `CommonErrorHandler` bean to the listener container factory it configures.
+
+- `RecordThatKeepsFailingWithADeadLetterTopicTest.withADeadLetterTopicTheRecordIsStillGivenUpAfterTenAttemptsButItIsKeptInTheDeadLetterTopic`: still ten attempts, and the record is in `orders.placed-dlt` afterwards.
+
+So the fix most people name does work for a listener that takes one record at a time. Case 31 shows where it does less.
+
+**Who decided.** A framework default: the error handler of Spring for Apache Kafka, with ten attempts, no pause and a recoverer that only logs.
+
+**Not tested.** A pause between the attempts, `@RetryableTopic`, and what happens when the send to the dead-letter topic fails.
+
+---
+
+## Case 31. One bad record in a batch
+
+`ImportOrders` is a batch listener (`batch = "true"`). It gets a list of lines such as "Ada,100" and imports them in one database transaction. One line, "Carl,12o", is not a number.
+
+**What you'd expect.** The bad line is given up, as in case 30. The good lines are imported.
+
+**What happens.** All five lines are given up, the four good ones too.
+
+| Listener | Rows in `orders` afterwards | Test |
+|---|---|---|
+| `ImportOrders`: one transaction for the batch | none. The listener is called ten times with all five lines, then the log has one ERROR line: "Records discarded: orders.imported-0@0,…,orders.imported-0@4". | `oneBadLineMakesTheListenerDiscardTheWholeBatchAfterTenAttempts` |
+| The same, with the dead-letter topic of case 30 | none. All five lines are in `orders.imported-dlt`, the four good ones too. | `OneBadRecordInABatchWithADeadLetterTopicTest.withADeadLetterTopicTheFourGoodLinesGoToTheDeadLetterTopicTogetherWithTheBadOne` |
+| `ImportOrdersAndNameTheBadRecord`: the documented way, one transaction per line | Ada, Bob, Dora, Eve | `namingTheBadRecordWithOneTransactionPerLineLosesOnlyTheBadLine` |
+| `ImportOrdersInOneTransactionAndNameTheBadRecord`: the documented way, still one transaction for the batch | Dora, Eve. Ada and Bob are gone. | `namingTheBadRecordInsideOneTransactionLosesTheGoodLinesBeforeIt` |
+
+- `batchOfGoodLinesIsImported`: the test a team would naturally write. It is green.
+- In the first row the ten attempts took between 8 and 14 ms in the runs here (printed by the test, which asserts only "less than 30 seconds"). The batch is retried from memory, so nothing waits for a fetch.
+- In the last row the service was called with 5, 3, 3, 3, 3, 3, 3, 3, 3, 3 and 2 lines. Ada and Bob never came back: the container had committed their offsets, and the transaction that held their rows had rolled back.
+
+**Why.** The Spring for Apache Kafka reference, [Retrying Complete Batches](https://docs.spring.io/spring-kafka/reference/kafka/annotation-error-handling.html#retrying-batch-eh), gives the reason:
+
+> There is no guarantee that, when a batch is redelivered, the batch has the same number of records and/or the redelivered records are in the same order. It is impossible, therefore, to easily maintain retry state for a batch.
+
+And what follows from it:
+
+> If a batch listener throws an exception that is not a `BatchListenerFailedException`, the retries are performed from the in-memory batch of records.
+
+> If/when retries are exhausted, the `ConsumerRecordRecoverer` is called for each record in the batch.
+
+For the documented way, [DefaultErrorHandler](https://docs.spring.io/spring-kafka/reference/kafka/annotation-error-handling.html#default-eh) on the same page lists what the container does when the listener names the failed record. The first step is the one that costs Ada and Bob:
+
+> Commit the offsets of the records before the index.
+
+The reference does not mention a transaction around the batch at that point.
+
+**Read.** `case31_batch/ImportOrders.java` and `OrderImport.java`. Then the two listeners that name the bad record.
+
+**The change.** Throw `BatchListenerFailedException` with the index of the bad record, and do not keep the records before it in a transaction that this exception rolls back.
+
+**Who decided.** A framework default: without the index, the container cannot know which record failed. In the last row, a consequence of your own design meeting that default.
+
+**Not tested.** A batch that arrives in more than one poll, and Kafka transactions around the listener.
+
+---
+
+## Case 32. A failed send
+
+`OrderService.placeOrder()` saves an order and publishes `OrderPlaced`. `AnnounceOrderPlaced` is a `@TransactionalEventListener`. After the commit it calls `kafkaTemplate.send(…)`.
+
+**What you'd expect.** If the message cannot be sent, whoever placed the order hears about it.
+
+**What happens.** It depends on when the send fails. Only a failure that the client finds before it sends anything throws from `send()`. And behind an after-commit listener, not even that reaches the caller.
+
+| How the send fails | What `send()` does | Behind the after-commit listener, the caller of `placeOrder()` sees | Test |
+|---|---|---|---|
+| The record is larger than the client's own limit (`max.request.size`, 1 MB) | throws `KafkaException: Send failed` | not tested | `FailedSendTest.recordLargerThanTheClientsOwnLimitThrowsFromSend` |
+| The serializer cannot handle the value | throws `SerializationException` | not tested | `valueThatTheSerializerCannotHandleThrowsFromSend` |
+| The broker refuses the record | returns normally. The future fails a moment later. | nothing. The order is committed. One ERROR line from `LoggingProducerListener`. | `whenTheBrokerRefusesTheRecordTheCallerSeesNothingAndTheFailureIsOnlyLogged` |
+| There is no broker at the address | waits for `max.block.ms`, then throws `KafkaException: Send failed` | nothing, after the wait. The order is committed. One ERROR line: "TransactionSynchronization.afterCompletion threw exception". | `SendWithoutABrokerTest.withoutABrokerSendBlocksForMaxBlockMsAndThenThrows`, `fromAnAfterCommitListenerThatExceptionIsOnlyLoggedAndTheOrderStaysCommitted` |
+| The broker was there and is killed | the same: waits, then throws | nothing, after the wait. The message never goes out, also not when the broker is back. | `SendWhenTheBrokerStopsAnsweringTest.whenTheBrokerIsGoneSendWaitsAndThrows_andBehindAnAfterCommitListenerTheCallerSeesNothing` |
+| The broker was there and is frozen | returns at once. The future fails after `delivery.timeout.ms`. | nothing. One ERROR line: "Expiring 1 record(s) … The request has not been sent, or no server response has been received yet." And the record **is** in the topic once the broker wakes up. | `whenTheBrokerIsFrozenTheCallerSeesNothing_theSendIsLoggedAsFailed_andTheRecordArrivesAnyway` |
+| The topic does not exist | succeeds. The broker of this image creates the topic. | not tested | `FailedSendTest.sendToATopicThatDoesNotExistSucceedsBecauseTheBrokerCreatesTheTopic` |
+
+- `whenTheBrokerAcceptsTheRecordTheMessageGoesOut`: the test a team would naturally write. It is green.
+- `noKafkaPropertyIsSetInThisApplication_andAcksAllIsAlreadyTheClientsDefault`: `FailedSendTest` sets no Kafka property. `acks=all` and `retries=2147483647` are already the Kafka client's defaults, so neither is a fix.
+
+How the tests make a send fail:
+
+- **The broker refuses the record.** The topic gets a size limit of 300 bytes, and the order has a customer name of 240 characters. That is a setting of the topic, not of the application.
+- **Killed and frozen.** `SendWhenTheBrokerStopsAnsweringTest` has a broker of its own, kills it with `docker kill` or freezes it with `docker pause`, and brings it back.
+- **Not tested at the default.** Three waits of the Kafka client are shortened in `SendWhenTheBrokerStopsAnsweringTest` and `SendWithoutABrokerTest`: `max.block.ms` from 60 seconds to 2, `delivery.timeout.ms` from 120 seconds to 3, `request.timeout.ms` from 30 seconds to 1. One run on 22 December 2026 had `max.block.ms` at its default by accident: `placeOrder()` returned normally after 60.01 seconds.
+
+**The fixes people believe in.**
+
+| The fix | Does it help? | Test |
+|---|---|---|
+| Read the future: `send(…).get()` | Yes, for a caller that calls `send()` itself. | `futureCarriesTheFailureForACallerWhoAsks` |
+| Wait for the future inside the after-commit listener: `send(…).join()` | No. The exception is thrown after the commit, and there it is only logged (case 14). The caller sees nothing, the order is committed, no message. | `waitingForTheFutureInAnAfterCommitListenerStillTellsTheCallerNothing` |
+| Wait for the future before the commit (`phase = BEFORE_COMMIT`) | Yes. The caller gets the exception and the order is rolled back. | `waitingForTheFutureBeforeTheCommitReachesTheCallerAndRollsTheOrderBack` |
+| Raise `max.request.size`, which the exception for a large record names | It makes things quieter. `send()` no longer throws for a 2 MB record. The broker, with its own limit unchanged, refuses it, and that refusal is only in the future and in the log. | `SendOfALargeRecordWithARaisedClientLimitTest.afterRaisingTheClientLimitSendNoLongerThrowsAndTheBrokersRefusalIsOnlyInTheFutureAndTheLog` |
+| Send inside the transaction, not after it | For a send that throws: the caller gets the exception and the order is rolled back. For a send that fails later: not tested, and case 36 shows what this placement costs. | `SendWithoutABrokerTest.fromInsideTheTransactionTheSameExceptionReachesTheCallerAndRollsTheOrderBack` |
+
+**The same send inside a Kafka listener** (`FailedSendInsideAListenerTest`). `ForwardCheckedPayments` reads a payment and passes it on with `kafkaTemplate.send(…)`. The application has the dead-letter topic of case 30.
+
+- `whenTheSendFailsTheConsumedRecordIsCommittedAndNeitherRetriesNorTheDeadLetterTopicSeeIt`: the listener returned normally, so the record counts as done. No retry, nothing in the dead-letter topic, one ERROR line from `LoggingProducerListener`.
+- `whenTheListenerWaitsForTheSendTheFailedRecordGoesThroughTheRetriesAndEndsInTheDeadLetterTopic`: with `.join()` the failed send is a failed record, and case 30 takes over.
+
+**Why.** The Spring for Apache Kafka reference, [Sending Messages](https://docs.spring.io/spring-kafka/reference/kafka/sending-messages.html):
+
+> Notice that the send methods return a `CompletableFuture<SendResult>`.
+
+> By default, the template is configured with a `LoggingProducerListener`, which logs errors and does nothing when the send is successful.
+
+From the source: [`KafkaTemplate.doSend()`](https://github.com/spring-projects/spring-kafka/blob/v4.2.1/spring-kafka/src/main/java/org/springframework/kafka/core/KafkaTemplate.java) throws only when the producer's own future is already done when it returns ("Maybe an immediate failure").
+
+The Kafka client's configuration documentation gives the two waits. [`delivery.timeout.ms`](https://kafka.apache.org/documentation/#producerconfigs_delivery.timeout.ms), 120000 by default:
+
+> An upper bound on the time to report success or failure after a call to `send()` returns.
+
+[`max.block.ms`](https://kafka.apache.org/documentation/#producerconfigs_max.block.ms), 60000 by default:
+
+> For `send()` this timeout bounds the total time waiting for both metadata fetch and buffer allocation
+
+A killed broker and a missing broker take the same path because the client forgets what it knew about the cluster. The log says "Rebootstrapping with …". [`metadata.recovery.strategy`](https://kafka.apache.org/documentation/#producerconfigs_metadata.recovery.strategy), `rebootstrap` by default:
+
+> Controls how the client recovers when none of the brokers known to it is available. If set to `none`, the client fails. If set to `rebootstrap`, the client repeats the bootstrap process using `bootstrap.servers`.
+
+Why the failure stays in the log after the commit is case 14.
+
+**Read.** `case32_failedsend/aftercommit/` (two small files). Then `waiting/AnnounceOrderPlaced.java` and `beforecommit/AnnounceOrderPlaced.java`: one call and one attribute differ. Then `insidelistener/`.
+
+**The change.** Nothing on the listener makes an after-commit send loud for the caller. What is tested: waiting for the future before the commit, and for a Kafka listener, waiting for the future inside the listener. A table that records what still has to be sent (an outbox) is not built here. From the source: Spring Modulith's Kafka externalizer returns the future of `send()`, and its registry completes a publication only when that future does. That is not tested.
+
+**Who decided.** A framework default (the send returns a future, and failures go to a listener that logs), two defaults of the Kafka client that Spring Boot carries (`max.block.ms`, `delivery.timeout.ms`), and a consequence of your own design (sending after the commit).
+
+**Not tested.** A cluster with more than one broker, a broker that does not create topics by itself on the sending side, and a send that fails while the application shuts down.
+
+---
+
+## Case 33. A Kafka listener that hands the work to another thread
+
+`SendConfirmations` is a `@KafkaListener`. The mail server is slow, so the listener calls an `@Async` method and returns. The mail server is down.
+
+**What you'd expect.** A record whose work failed comes back, or at least reaches the error handler of case 30.
+
+**What happens.** The record counts as consumed when the listener returns. The work fails afterwards, on another thread, and Kafka knows nothing about it.
+
+| The listener | Attempts | The log | Test |
+|---|---|---|---|
+| calls an `@Async void` method | 1 | one ERROR line from Spring's async support, as in case 11 | `failureOnTheOtherThreadComesAfterTheRecordCountsAsConsumed_oneAttemptAndOneLogLine` |
+| calls an `@Async` method that returns a `Future`, and ignores it | 1 | nothing at all | `withAFutureNobodyReadsThereIsNotEvenALogLine` |
+| returns that `Future` to the container (the documented way since 3.2) | 10 | the ERROR line of case 30 | `returningTheFutureHandsTheFailureToTheErrorHandler_tenAttemptsAndThenTheLogLineOfCase30` |
+
+- `whenTheMailServerIsUpTheConfirmationGoesOut`: the test a team would naturally write. It is green.
+- `noKafkaPropertyIsSetInThisApplication`.
+
+So the documented way leads back to case 30: ten attempts, one log line, and the listener moves on.
+
+**Why.** For the first two rows: case 11, with a listener in front. For the third, the Spring for Apache Kafka reference, [Asynchronous `@KafkaListener` Return Types](https://docs.spring.io/spring-kafka/reference/kafka/receiving-messages/async-returns.html):
+
+> The `AckMode` will be automatically set the `MANUAL` and enable out-of-order commits when async return types are detected; instead, the asynchronous completion will ack when the async operation completes. When the async result is completed with an error, whether the message is recover or not depends on the container error handler.
+
+**One more finding, listed under "Possible bugs" below and not counted as part of this case.** With the returned `Future`, the group's offset moves past the record after the first failed attempt, while the other nine are still to come. `returningTheFuture_theOffsetIsCommittedAfterTheFirstFailure_soAListenerStoppedDuringTheRetriesLosesTheRecord` shows it, and shows that a listener stopped in that window does not get the record back. The blocking listener of case 30 does (`listenerStoppedDuringTheTenAttemptsGetsTheRecordAgainAfterItRestarts`).
+
+**Read.** `case33_handoff/SendConfirmations.java`, then the two listeners next to it. `ConfirmationMailer.java` has the `@Async` methods. The mail server and the `@EnableAsync` switch are those of case 11.
+
+**The change.** Do the work on the listener's thread, or return the future. Neither keeps the record: both end in case 30.
+
+**Who decided.** A consequence of your own design: the work left the thread whose return tells the container that the record is done.
+
+**Not tested.** Work that is still queued in memory when the process is killed, and `Mono` or Kotlin `suspend` listeners.
+
+---
+
+## Case 34. A consumer group without stored offsets
+
+`ShipPaidOrders` is a `@KafkaListener` with `id = "shipping"`. Three records are in the topic before the application starts for the first time.
+
+**What you'd expect.** A consumer that is new to a topic reads what is in the topic.
+
+**What happens.** It starts at the end. The three records are never read.
+
+- `recordsThatWereInTheTopicBeforeTheGroupFirstStartedAreNeverRead`: the listener ships order 4, which arrives after it started. For the two seconds the test waits, orders 1 to 3 do not arrive. The group's committed offset is 4.
+- `groupWithStoredOffsetsCarriesOnWhereItStopped`: the reference point. The listener is stopped, two records arrive, the listener starts again and ships both.
+- `whenTheGroupsStoredOffsetsAreGoneTheListenerStartsAtTheEndAgainAndSkipsWhatArrivedMeanwhile`: the same stop and start, but the group's offsets are gone in between. The two records that arrived meanwhile are skipped.
+- `noKafkaPropertyIsSetInThisApplication_andTheClientsDefaultIsToStartAtTheEnd`.
+
+"New" covers more than a new service. A group is new to the broker after the listener's `id` or `groupId` was renamed too. And a group's offsets go away by themselves: the broker drops them when the group has had no member for `offsets.retention.minutes`, 7 days by default. The test does not wait a week. It deletes the group, and labels the real expiry as not tested.
+
+**Why.** The Kafka client's configuration documentation, [`auto.offset.reset`](https://kafka.apache.org/documentation/#consumerconfigs_auto.offset.reset), `latest` by default:
+
+> What to do when there is no initial offset in Kafka or if the current offset does not exist any more on the server (e.g. because that data has been deleted)
+
+The same entry warns about a third way to get there, which is not tested here:
+
+> Note that increasing a topic's partition count while this config is set to `latest` may cause silent message loss: producers may begin appending records to a newly created partition before the consumer discovers it, and `latest` resets the position to the log end offset, skipping any records produced during that discovery gap.
+
+The broker's [`offsets.retention.minutes`](https://kafka.apache.org/documentation/#brokerconfigs_offsets.retention.minutes):
+
+> For subscribed consumers, committed offset of a specific partition will be expired and discarded when 1) this retention period has elapsed after the consumer group loses all its consumers (i.e. becomes empty)
+
+No reason for `latest` as the default is stated in that entry. Spring Boot sets nothing here: from the source, `spring.kafka.consumer.auto-offset-reset` has no default in [`KafkaProperties`](https://github.com/spring-projects/spring-boot/blob/v4.2.1/module/spring-boot-kafka/src/main/java/org/springframework/boot/kafka/autoconfigure/KafkaProperties.java). Spring for Apache Kafka's own [quick tour](https://docs.spring.io/spring-kafka/reference/quick-tour.html) sets `spring.kafka.consumer.auto-offset-reset=earliest` in its Spring Boot example.
+
+**Read.** `case34_newgroup/ShipPaidOrders.java`. The test support class `RecordsSentBeforeTheListenerStarts` puts the three records into the topic while the application starts, before any listener does.
+
+**The change.** `spring.kafka.consumer.auto-offset-reset=earliest` (`NewConsumerGroupThatStartsAtTheBeginningTest`).
+
+- `withEarliestANewGroupReadsWhatWasInTheTopicBeforeItStarted`.
+- `withEarliestAGroupWhoseOffsetsAreGoneGetsEveryRecordInTheTopicAgain`: the other side of the same setting. Orders 1 to 3 are shipped a second time.
+
+**Who decided.** A default of the Kafka client that Spring Boot carries. The seven days are a default of the broker.
+
+**Not tested.** The real expiry after seven days, a topic that gets more partitions, and `by_duration`, the third value the client offers.
+
+---
+
+## Case 35. An `Error` in a Kafka listener
+
+`ImportCategories` is a `@KafkaListener`. It reads a category path with a recursive method. One record is nested 500,000 levels deep, and the method ends in a `StackOverflowError`.
+
+**What you'd expect.** The error handler of case 30 deals with it: ten attempts, a log line, the next record.
+
+**What happens.** The listener's container stops. The application stays up.
+
+- `ordinaryRecordIsImported`: the test a team would naturally write. It is green.
+- `errorInTheListenerStopsItsContainerWhileTheApplicationStaysUp`:
+  - one attempt, and one ERROR line: "Stopping container due to an Error". The error handler is never asked.
+  - the application context is running, and a database query works.
+  - a record sent afterwards is not read in the two seconds the test waits.
+  - the group's offset is still at the deep record.
+  - outside the log, two things say so: the container's `isRunning()` is false, and a `ConsumerStoppedEvent` with reason `ERROR` was published.
+- `startingTheListenerAgainStopsItAgainAtTheSameRecord`: the deep record is still the next one, so the listener stops again. The record behind it is never reached.
+- `noKafkaPropertyIsSetInThisApplication`.
+
+**Why.** The Spring for Apache Kafka reference, [DefaultErrorHandler](https://docs.spring.io/spring-kafka/reference/kafka/annotation-error-handling.html#default-eh), in a box marked IMPORTANT:
+
+> The `DefaultErrorHandler` only processes exceptions that inherit from `RuntimeException`. Exceptions inheriting from `Error` bypass the error handler entirely, causing the consumer to terminate immediately, close the Kafka connection, and skip all retry/recovery mechanisms. This critical distinction means applications may report healthy status despite having terminated consumers that no longer process messages.
+
+No reason is stated there.
+
+**Read.** `case35_stoppedlistener/ImportCategories.java` and `CategoryTree.java`.
+
+**The change.** Nothing tried here keeps the listener running. What makes the stop visible: an `@EventListener` for `ConsumerStoppedEvent`, as the test's own `KafkaEvents` class has.
+
+**Who decided.** A framework default, documented.
+
+**Not tested.** A health endpoint: this project has no Spring Boot Actuator. From the source: Spring Boot 4.2.1 has no health indicator for Kafka (no class with "Health" in its name mentions Kafka). Also not tested: an `OutOfMemoryError`, and a dead-letter topic, which the quote above rules out.
+
+---
+
+## Case 36. A send inside a database transaction that rolls back
+
+`OrderService.placeOrder()` is `@Transactional`. It saves the order, sends a message with `KafkaTemplate`, and charges the payment. The payment is declined.
+
+This case differs from the others in the same way as case 18: **the caller is told.** It gets the exception. What nobody is told is where the message went.
+
+**Without Kafka transactions** (`SendInsideATransactionThatRollsBackTest`, every Kafka setting at its default).
+
+- `whenThePaymentIsDeclinedTheCallerGetsTheExceptionTheOrderIsRolledBackAndTheMessageIsOutAnyway`: no order row, and a message about that order in the topic.
+
+**With Kafka transactions, the fix most people name** (`SendInsideAKafkaTransactionThatRollsBackTest`, with `spring.kafka.producer.transaction-id-prefix` set and nothing else).
+
+- `withKafkaTransactionsOnATransactionalMethodThatDoesNotNameItsManagerThrowsOnEveryCall`: the first effect is loud. Spring Boot now has two transaction managers, and every `@Transactional` method fails with `NoUniqueBeanDefinitionException`. So this case's service says `@Transactional("transactionManager")`.
+- `whenThePaymentIsDeclinedAfterAWhileAConsumerWithDefaultSettingsReceivesTheOrderThatWasRolledBack`: the payment takes half a second before it is declined. The caller gets the exception, the order is rolled back, and the Kafka transaction is aborted. A consumer that reads committed records does not see the message. A consumer with default settings receives it.
+- `onlyTheTransactionIdPrefixIsSet_andReadUncommittedIsTheDefaultOfTheClientAndOfSpringBoot`.
+
+The half second matters. In one exploratory run without it, the record never left the client, and no consumer saw it. That is a race, so no test asserts it. A test with a payment that fails at once would probably be green.
+
+**Why.** The Spring for Apache Kafka reference, [Transaction Synchronization](https://docs.spring.io/spring-kafka/reference/kafka/transactions.html#transaction-synchronization):
+
+> The interceptor for the `@Transactional` annotation starts the transaction and the `KafkaTemplate` will synchronize a transaction with that transaction manager; each send will participate in that transaction.
+
+The Kafka client's configuration documentation, [`isolation.level`](https://kafka.apache.org/documentation/#consumerconfigs_isolation.level):
+
+> If set to `read_uncommitted` (the default), consumer.poll() will return all messages, even transactional messages which have been aborted.
+
+Spring Boot repeats that default: from the source, `spring.kafka.consumer.isolation-level` is `READ_UNCOMMITTED` in [`KafkaProperties`](https://github.com/spring-projects/spring-boot/blob/v4.2.1/module/spring-boot-kafka/src/main/java/org/springframework/boot/kafka/autoconfigure/KafkaProperties.java). No reason is stated in either place.
+
+**Read.** `case36_rollback/OrderService.java`, then `PrepareParcels.java` and `PrepareParcelsForCommittedOrders.java`: one property differs.
+
+**The change.** `isolation.level=read_committed` on every consumer of the topic, which usually means in other services.
+
+**Who decided.** Without Kafka transactions, a consequence of your own design. With them, a default of the Kafka client that Spring Boot carries, on the consumer's side.
+
+**Not tested.** A send from an after-commit listener with Kafka transactions on, and a Kafka commit that fails after the database commit. For the second, the reference says the exception "will be thrown to the caller".
+
+---
+
+### Kafka leads that were checked and dropped
+
+Their tests are in `leads_dropped/kafka`.
+
+- **A record that cannot be deserialized.** With a JSON deserializer set up as the Spring Boot reference shows, a record that is not JSON does not stop the listener and is not skipped. The listener fails on the same record again and again without a pause: 71,139 ERROR lines in 3 seconds in one run. Nothing behind the record is read. That is the opposite of quiet (`RecordThatCannotBeDeserializedTest`). With an `ErrorHandlingDeserializer`, which the error message asks for, the record is given up at the first attempt with one ERROR line, as in case 30 (`RecordThatCannotBeDeserializedWithAnErrorHandlingDeserializerTest`).
+- **A listener for a topic that does not exist.** The application starts. On the broker as the image comes, the broker creates the misspelled topic, the Kafka client writes a WARN line while it does (one, in the runs here), and the listener waits there (`ListenerForAMisspelledTopicTest`). On a broker with `auto.create.topics.enable=false`, the listener runs without a partition, and the only trace is a WARN line that repeats, five times in the first seconds of one run (`ListenerForAMisspelledTopicWithoutAutoCreationTest`). Dropped because the listener never works at all, so a team finds it at once. `spring.kafka.listener.missing-topics-fatal` is `false` by default and is not tested here.
+
+---
+
 ## Surprises
 
 Things that behaved differently from the case descriptions in the brief, or that the brief did not mention.
@@ -1173,6 +1507,32 @@ Leads that turned out differently from how they were stated, and things no lead 
 10. **A background job from one test class logs into the next.** Spring's test framework keeps application contexts alive between test classes, so a `@Scheduled` job from one class kept running under the next. The scheduling tests therefore close their context with `@DirtiesContext`.
 11. **Case 13, virtual threads do not free jobs with a fixed delay.** Found on 22 December 2026. With `spring.threads.virtual.enabled=true` a hanging `fixedDelay` job still stops every other `fixedDelay` job. A `fixedRate` job keeps running.
 
+### Surprises in cases 30 to 36
+
+Leads that turned out differently from how they were stated, and things no lead mentioned.
+
+1. **Case 30, the ten attempts are over in about five seconds.** Nothing in Spring waits between them. A blocking listener that stops during the ten attempts does get the record again; only the tenth failure moves the offset.
+2. **Case 31, a batch is given up in about 10 ms.** The ten attempts for a batch run from memory. One bad record takes the good ones with it, and a dead-letter topic receives all of them.
+3. **Case 31, the documented fix can lose records.** `BatchListenerFailedException` thrown from inside one transaction for the batch loses the records before the bad one: their offsets are committed, their rows are rolled back.
+4. **Case 32, most failed sends do not come out of `send()`.** A record that is too large for the client and a value that cannot be serialized throw. A refusal by the broker does not.
+5. **Case 32, waiting for the future does not help after the commit.** `send(…).join()` in an after-commit listener throws where case 14 swallows.
+6. **Case 32, a killed broker makes `send()` wait.** The lead expected the record to sit in the client until `delivery.timeout.ms`. That happens with a frozen broker. With a killed one the client forgets the cluster ("Rebootstrapping"), and the next `send()` waits for `max.block.ms`, 60 seconds by default, on the caller's thread.
+7. **Case 32, a send that is logged as failed can arrive.** With a frozen broker the producer reported "Expiring 1 record(s)", and the record was in the topic when the broker woke up. The test first expected the opposite and failed.
+8. **Case 32, the setting named in the exception makes a large record quiet.** After `max.request.size` is raised, `send()` no longer throws, and the broker's refusal is only in the future and the log.
+9. **Case 32, a wrong topic name is no failure.** The broker of this image creates the topic, and the send succeeds.
+10. **Case 33, with a returned future the offset moves after the first failed attempt.** See "Possible bugs".
+11. **Case 34, Kafka's own documentation says "silent message loss".** It says so about new partitions and `auto.offset.reset=latest`, the default.
+12. **Case 36, Kafka transactions are loud first.** One property gives Spring Boot a second transaction manager, and every `@Transactional` method without a name fails.
+13. **Case 36, an aborted record reaches a consumer with default settings,** but only when the record had time to leave the client before the rollback.
+14. **A record that cannot be deserialized is not quiet at all.** The lead asked: stop, repeat or skip? It repeats, about 12,000 times a second in one run, with two ERROR lines each time.
+15. **The log capture holds the application's start.** `CapturedOutput` in the first test of a class includes what was logged while the application started. One Kafka test relies on that, and two assertions had to be narrowed because of it.
+
+## Possible bugs
+
+Listed separately and not counted as cases.
+
+- **Spring for Apache Kafka: with an asynchronous return type, a failed record's offset is committed before the retries.** `ListenerThatHandsTheWorkOverTest.returningTheFuture_theOffsetIsCommittedAfterTheFirstFailure_soAListenerStoppedDuringTheRetriesLosesTheRecord` shows it on 4.2.1: after the first failed attempt the group's committed offset is past the record, and a listener stopped during the retries does not get it back. From the source: [`MessagingMessageListenerAdapter.asyncFailure()`](https://github.com/spring-projects/spring-kafka/blob/v4.2.1/spring-kafka/src/main/java/org/springframework/kafka/listener/adapter/MessagingMessageListenerAdapter.java) acknowledges the record before it hands it to the retry. The reference calls redelivery "the usual at-least-once contract for async listeners". This is already reported: [spring-kafka#5027](https://github.com/spring-projects/spring-kafka/issues/5027), "Async `@KafkaListener`: a failed record's offset is committed before redelivery or recovery, so a restart in that window skips it", opened on 7 December 2026, open and without a comment on 22 December 2026. If it is fixed, that test will fail, and that is the signal to delete it.
+
 ## Limits of these experiments
 
 - One database: PostgreSQL 17. Cases 3 and 4 depend on PostgreSQL enforcing read-only transactions. Another database or driver may behave differently, and that is not tested.
@@ -1182,4 +1542,10 @@ Leads that turned out differently from how they were stated, and things no lead 
 - The renames in case 9 are simulated by inserting the row an older version would have stored.
 - Cases 10 to 29: timing. Cases 12, 13, 24 and 29 use waits of 300 ms to 2 seconds to line threads up. "Never runs" and "is not logged" are observed over those waits, not proved for all time.
 - Cases 10 to 29: quotes. The quoted sentences were copied from the documentation sources and the javadoc at the version tags (Spring Framework v7.1.1, Spring Boot v4.2.1, Spring Data 4.2.1, Spring Modulith 2.2.0, Hibernate ORM 7.4.18). The links point at the published pages. Eight of the quotes were checked against the published pages on 20 December 2026.
-- Not built: anything with Spring Security, Spring for Apache Kafka, Spring AMQP, WebFlux or `WebClient`, virtual threads (except the scheduler in case 13), and a second data source.
+- Not built: anything with Spring Security, Spring AMQP, WebFlux or `WebClient`, virtual threads (except the scheduler in case 13), and a second data source.
+- Cases 30 to 36: one broker with one partition per topic. Nothing here is tested with several brokers, several partitions, several consumers in a group, or a rebalance.
+- Cases 30 to 36: the broker is the `apache/kafka:4.4.0` image as it comes, where the broker creates topics that do not exist. One dropped lead has a broker with that switched off.
+- Cases 30 to 36: three waits of the Kafka client are shortened in two test classes of case 32 (`max.block.ms`, `delivery.timeout.ms`, `request.timeout.ms`). The class comments say so. What happens at the real defaults of 60 and 120 seconds is not tested.
+- Cases 30 to 36: timing. "Is not tried again", "is never read" and "does not arrive" are observed over waits of one to three seconds, not proved for all time. Case 36 uses a wait of 500 ms to let a record leave the client before a rollback.
+- Cases 30 to 36: quotes. The sentences from the Spring for Apache Kafka reference were copied from its documentation sources at the tag v4.2.1. The sentences about Kafka client and broker settings were copied from the configuration descriptions in the Kafka 4.4.0 source, from which the published configuration pages are generated. The links point at the published pages. None of these quotes was checked against the published pages.
+- Cases 30 to 36: not built. Kafka Streams, Spring Cloud Stream, reactive Kafka, a schema registry, `@RetryableTopic`, Spring Modulith's event externalization to Kafka, and Spring Boot Actuator.
