@@ -55,10 +55,11 @@ Five more were added with the Kafka cases:
 - **A default has to be the default.** A test class that claims "by default" has a test named `noKafkaPropertyIsSet…`, which fails if the application sets any `spring.kafka` property. The broker's address comes through `@ServiceConnection`, not through a property. Where a class does set a property, its comment says which and why. Three classes pass an address as `spring.kafka.bootstrap-servers` instead: two have a broker of their own that the test kills or configures, and one has no broker at all.
 - **Waiting without a property.** A new consumer group starts at the end of its topic (case 34). So a test waits until its listener has a partition before it sends anything, and does not set `auto-offset-reset` to get around that.
 
-There are two test setups:
+There are three test setups:
 
 - `@PlainSpringTest` starts the application with Spring Modulith's event publication registry switched off (`src/test/resources/plain-spring.properties`). Cases 1 to 7 use it, because they are claims about Spring Framework and Hibernate. With the registry on, Modulith tracks every `@TransactionalEventListener`, not only its own.
 - `@ModulithTest` starts the application as the classpath configures it, with the registry on. Cases 8 and 9 use it, and so does one extra test in case 6.
+- `@KafkaTest` is `@PlainSpringTest` plus a real Kafka broker. Cases 30 to 36 use it. It is described above.
 
 ## Summary
 
@@ -1402,7 +1403,7 @@ No reason for `latest` as the default is stated in that entry. Spring Boot sets 
 
 - `ordinaryRecordIsImported`: the test a team would naturally write. It is green.
 - `errorInTheListenerStopsItsContainerWhileTheApplicationStaysUp`:
-  - one attempt, and one ERROR line: "Stopping container due to an Error". The error handler is never asked.
+  - one attempt, and an ERROR line: "Stopping container due to an Error". In the runs here a second ERROR line followed, "Error while stopping the container", which the test does not assert. The error handler is never asked.
   - the application context is running, and a database query works.
   - a record sent afterwards is not read in the two seconds the test waits.
   - the group's offset is still at the deep record.
