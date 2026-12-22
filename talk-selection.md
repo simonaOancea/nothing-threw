@@ -24,7 +24,7 @@ The cases are in the order of the review, strongest first. "In", "maybe", "out" 
 | 11. A failure in an `@Async` method | **maybe** | 5 | 22 December 2026 |
 | 14. A failing after-commit listener | **maybe**, leaning towards out | 4 | 22 December 2026 |
 | 17. `save()` with an id the application assigned | **out** | | 22 December 2026 |
-| 22b. The cache keeps what the database rolled back | not yet looked at | | |
+| 22b. The cache keeps what the database rolled back | **out** | | 22 December 2026 |
 | 10. A RestClient chain that stops at `retrieve()` | not yet looked at | | |
 | 2. The joining method's settings are ignored | not yet looked at | | |
 | 7a. A rollback test hides the read-only bug | not yet looked at | | |
@@ -119,6 +119,10 @@ Why it leans towards out: the teams that use these listeners mostly know it, and
 ### Case 17: out
 
 It fails the first test. The change is lost every time, not only on a bad day, so anyone who looks at the row finds it before release (`changeMadeAfterSaveIsLostWhenTheIdWasAssignedByTheApplication`). The damage is real and the explanation is new to many, but that does not make up for it.
+
+### Case 22b: out
+
+It is unlikely: it needs Spring's cache annotations, a `@CachePut` inside a larger transaction, and a failure after the put. It also fits the title only partly, because the caller of the failed sale does get the exception (`cacheKeepsThePriceThatTheDatabaseRolledBack`). Only the later readers get the wrong price without a word.
 
 ### Case 8: not a candidate
 
