@@ -24,13 +24,13 @@ The cases are in the order of the review, strongest first. "In", "maybe", "out" 
 | 19. Constraints on a service method | **maybe** | 4 | 22 December 2026 | Validation |
 | 13. One stuck scheduled job stops the others | **in** | 4 | 22 December 2026 | Scheduling |
 | 11. A failure in an `@Async` method | **in**, with both halves | 4 | 26 December 2026 | Async |
-| 14. A failing after-commit listener | **maybe**, leaning towards out | 3 | 22 December 2026 | Events |
+| 14. A failing after-commit listener | **out** | | 26 December 2026 | Events |
 | 17. `save()` with an id the application assigned | **out** | | 22 December 2026 | Database |
 | 22b. The cache keeps what the database rolled back | **out** | | 22 December 2026 | Caching |
 | 10. A RestClient chain that stops at `retrieve()` | **maybe** | 1 | 22 December 2026 | HTTP client |
 | 2. The joining method's settings are ignored | **maybe**, as extra minutes inside case 3 | 1 | 22 December 2026 | Database |
 | 7a. A rollback test hides the read-only bug | **maybe**, as the reveal after case 3 | 2 | 22 December 2026 | Testing |
-| 6. No transaction, no listener | **maybe** | 2 | 22 December 2026 | Events |
+| 6. No transaction, no listener | **maybe** | 2 | 26 December 2026 | Events |
 | 30. A Kafka record that keeps failing | **in** | 3 | 22 December 2026 | Kafka |
 | 32. A failed send | **maybe**, as two minutes right after case 30 | 2 | 26 December 2026 | Kafka |
 | 31, 33, 34, 35, 36 (Kafka) | not looked at yet | | | Kafka |
@@ -38,7 +38,7 @@ The cases are in the order of the review, strongest first. "In", "maybe", "out" 
 | 8. Spring Modulith: a failing listener | not a candidate | | before the review | Events (Spring Modulith) |
 | 9. Renames after events are stored | out | | before the review | Events (Spring Modulith) |
 
-Minutes used by the cases marked "in": 25 of 45. The cases marked "maybe" would add 15. Opening and closing are not counted yet.
+Minutes used by the cases marked "in": 25 of 45. The cases marked "maybe" would add 12. Opening and closing are not counted yet.
 
 Every estimate was lowered by one minute on 22 December 2026, because earlier estimates of stage time ran at least a minute too long for each part. The figures stay rough until there is spoken text to time.
 
@@ -130,13 +130,22 @@ Where it is weak:
 
 Not tested: a retry, and what a handler of your own should do with the failure.
 
-### Case 14: maybe, leaning towards out
+### Case 14: out
 
-- **Likely in production: medium.** High for teams that use after-commit listeners, on the first day the other system is down. Those teams are assumed to be a minority.
+First rated on 22 December 2026 under the old rule, as a maybe that leaned towards out. Decided on 26 December 2026 under the new rule: out.
+
+- **Most teams have it: medium.** Only teams that use after-commit listeners have it, on the first day the other system is down. `@TransactionalEventListener` is in 33,152 public Java files on GitHub, against 119,808 with `@Async`. Counted with GitHub's code search on 26 December 2026. The counts are rough: files and not projects.
 - **Damage: high.** An order is committed with no stock reserved, and the only trace is one log line (`failingAfterCommitListenerNeverReachesTheCallerAndIsOnlyLogged`).
 - **Known to the audience: medium, close to high.** Whoever chooses "after commit" knows the order cannot be rolled back. That the caller does not even get the exception is less known. Oliver Drotbohm showed this on a stage at SpringOne 2020.
 
-Why it leans towards out: the teams that use these listeners mostly know it, and it sits close to case 8, which is not a candidate. It ranks behind cases 19 and 11 for the remaining minutes.
+Why it is out:
+
+- The new rule does not help it. The first test counts most, and there it is weaker than the six cases that are in.
+- Its story is told by case 11, which is in: the caller has left, and the failure is only a log line. Case 11 reaches more teams.
+- Nothing on the listener makes it loud, so it has no simple change to show.
+- It sits close to case 8, which is not a candidate.
+
+Its mechanism is still named in the note of case 32, as the reason why waiting for the future after the commit does not help.
 
 ### Case 17: out
 
@@ -184,7 +193,13 @@ It fits the title only as part of case 3, not alone. It answers the objection "m
 - **Damage: high.** A confirmation never goes out, and at the default log level there is no trace at all (`eventPublishedWithoutATransactionNeverReachesTheListener`, `atTheDefaultLogLevelTheDiscardLeavesNoTraceInTheLog`).
 - **Known to the audience: high,** by Simona's own judgement before the review. Nothing found overturns it or confirms it. The javadoc says it in one sentence.
 
-If one listener case goes in, this one ranks ahead of case 14, because here there is not even a log line.
+Looked at again on 26 December 2026 under the new rule: it stays a maybe.
+
+- **Most teams have it: medium to low.** It needs an after-commit listener and a publisher without a transaction. `@TransactionalEventListener` is in 33,152 public Java files on GitHub, and `fallbackExecution` in 5,200. So about 84% of those files keep the default. Counted with GitHub's code search on 26 December 2026. The counts are rough: files and not projects, and the word can stand in a file for another reason.
+- **What speaks for it:** there is not even a log line, one attribute changes it (`fallbackExecutionRunsTheListenerWithoutATransaction`), and it takes about 2 minutes.
+- **Why it is not in:** it is not common enough to go in ahead of case 19 or the short form of case 32.
+
+Case 14, the other listener case, is out since the same day.
 
 ### Case 8: not a candidate
 
@@ -202,7 +217,7 @@ What it changes:
 
 - A case is rated first by one question: do you have this unless you did something about it?
 - "The audience does not already know it" no longer keeps a common case out.
-- Cases 11, 14 and 6 became "maybe" mainly because the audience knows them. They were rated under the old rule. Case 11 was looked at again on 26 December 2026 and is in. Cases 14 and 6 have not been looked at again.
+- Cases 11, 14 and 6 became "maybe" mainly because the audience knows them. They were rated under the old rule. All three were looked at again on 26 December 2026: case 11 is in, case 14 is out, and case 6 stays a maybe.
 
 Shares of public files on GitHub that keep the default, counted on 22 December 2026. They are rough: files and not projects, and one configuration file serves many classes, so the shares are too high. They separate common from rare, no more.
 
