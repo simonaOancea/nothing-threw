@@ -32,12 +32,13 @@ The cases are in the order of the review, strongest first. "In", "maybe", "out" 
 | 7a. A rollback test hides the read-only bug | **maybe**, as the reveal after case 3 | 2 | 22 December 2026 | Testing |
 | 6. No transaction, no listener | **maybe** | 2 | 22 December 2026 | Events |
 | 30. A Kafka record that keeps failing | **in** | 3 | 22 December 2026 | Kafka |
-| 32, 31, 33, 34, 35, 36 (Kafka) | not looked at yet | | | Kafka |
+| 32. A failed send | **maybe**, as two minutes right after case 30 | 2 | 26 December 2026 | Kafka |
+| 31, 33, 34, 35, 36 (Kafka) | not looked at yet | | | Kafka |
 | 5, 4, 29a, 16, 26, 25, 22a, 23, 12, 20, 21, 27, 28, 1, 18, 29b | set aside in the first pass, not confirmed | | | mixed |
 | 8. Spring Modulith: a failing listener | not a candidate | | before the review | Events (Spring Modulith) |
 | 9. Renames after events are stored | out | | before the review | Events (Spring Modulith) |
 
-Minutes used by the cases marked "in": 21 of 45. The cases marked "maybe" would add 17. Opening and closing are not counted yet.
+Minutes used by the cases marked "in": 21 of 45. The cases marked "maybe" would add 19. Opening and closing are not counted yet.
 
 Every estimate was lowered by one minute on 22 December 2026, because earlier estimates of stage time ran at least a minute too long for each part. The figures stay rough until there is spoken text to time.
 
@@ -216,3 +217,44 @@ Evidence that people hit it, read through the Stack Exchange API on 22 December 
 The one change that keeps the record: a dead-letter topic, which is one bean (`RecordThatKeepsFailingWithADeadLetterTopicTest`). It does not make the failure loud.
 
 Not tested: a pause between the attempts, `@RetryableTopic`, and what happens when the send to the dead-letter topic fails. Case 31 (one bad record in a batch) could be an extra minute inside this case. That is not decided.
+
+### Case 32: maybe, as two minutes right after case 30
+
+Decided on 26 December 2026, under the new rule.
+
+- **Most teams have it: high for the plain shape, among teams that send to Kafka.** The shape is a `kafkaTemplate.send(…)` whose future nobody reads: about 89% of 74,880 files, as counted above. Not counted: how many teams send from an after-commit listener, which the main form of the case needs. The README calls that part "a consequence of your own design".
+- **Damage: high.** The work is done and the message about it never goes out. In the main form the order is committed and the caller gets a normal return (`whenTheBrokerRefusesTheRecordTheCallerSeesNothingAndTheFailureIsOnlyLogged`). Inside a Kafka listener the consumed record counts as done, with no retry and nothing in the dead-letter topic (`whenTheSendFailsTheConsumedRecordIsCommittedAndNeitherRetriesNorTheDeadLetterTopicSeeIt`).
+- **Known to the audience: medium** for "send returns a future". That waiting for the future after the commit does not help, and that a dead-letter topic never sees a failed send, are probably less known. That is a guess.
+
+Where it would go in the sequence. This is Claude's suggestion, noted because Simona asked for it:
+
+1. Case 30 as decided: the record that keeps failing, and the dead-letter topic as the change.
+2. Directly after it, case 32 in its short form, about 2 minutes. A listener reads a record and passes it on with `kafkaTemplate.send(…)`. The send fails, the listener returns normally, and the dead-letter topic that was just added never sees the record.
+3. The change is one call: `.join()` on the send. Then the failed send is a failed record, and the retries and the dead-letter topic of case 30 take over (`whenTheListenerWaitsForTheSendTheFailedRecordGoesThroughTheRetriesAndEndsInTheDeadLetterTopic`).
+
+The Kafka part of the talk would then be about 5 minutes.
+
+Why it is a maybe and not in:
+
+- In the short form the tests make the send fail in one way only: the broker refuses a record that is too large for the topic. A broker outage in that form is not tested.
+- It competes for the remaining minutes with cases 11 and 19, which reach more of the room. It is to be decided together with them.
+
+Why not as a case of its own, which would take about 4 minutes:
+
+- The main form needs the after-commit listener, and its mechanism after the commit is case 14.
+- It has no one-line change. `send(…).join()` in the after-commit listener does not help (`waitingForTheFutureInAnAfterCommitListenerStillTellsTheCallerNothing`). Waiting before the commit does (`waitingForTheFutureBeforeTheCommitReachesTheCallerAndRollsTheOrderBack`). An outbox is not built in this project.
+
+An alarm on the log: every tested form writes one ERROR line, so an alert can tell a team that a message was lost. Three limits:
+
+- It tells them after the loss, and it does not send the message again.
+- There are two different lines: one from `LoggingProducerListener`, and "TransactionSynchronization.afterCompletion threw exception".
+- A frozen broker gives a false alarm: the send is logged as failed, and the record arrives anyway (`whenTheBrokerIsFrozenTheCallerSeesNothing_theSendIsLoggedAsFailed_andTheRecordArrivesAnyway`).
+
+The alarm itself is not tested. Case 30 is logged at ERROR in the same way.
+
+Evidence that people hit it, taken from the Kafka investigation report of 22 December 2026 and not read again:
+
+- [Kafka producer TimeoutException: Expiring 1 record(s)](https://stackoverflow.com/questions/46649748): score 36, 97,264 views. This is the log line of the frozen-broker test.
+- [KafkaTemplate send method safe to use without manual (blocking) check of returned future](https://stackoverflow.com/questions/59632296): score 3, 3,901 views.
+
+Not tested: the Kafka client's waits at their defaults (the tests shorten 60 and 120 seconds to 2 and 3), a broker outage in the Kafka-listener form, and a send that fails later when the send is inside the transaction.
