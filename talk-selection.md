@@ -23,7 +23,7 @@ The cases are in the order of the review, strongest first. "In", "maybe", "out" 
 | 3. A read-only caller calls a method that writes | **in** | 4 | 22 December 2026 | Database |
 | 19. Constraints on a service method | **maybe** | 4 | 22 December 2026 | Validation |
 | 13. One stuck scheduled job stops the others | **in** | 4 | 22 December 2026 | Scheduling |
-| 11. A failure in an `@Async` method | **maybe** | 4 | 22 December 2026 | Async |
+| 11. A failure in an `@Async` method | **in**, with both halves | 4 | 26 December 2026 | Async |
 | 14. A failing after-commit listener | **maybe**, leaning towards out | 3 | 22 December 2026 | Events |
 | 17. `save()` with an id the application assigned | **out** | | 22 December 2026 | Database |
 | 22b. The cache keeps what the database rolled back | **out** | | 22 December 2026 | Caching |
@@ -38,11 +38,11 @@ The cases are in the order of the review, strongest first. "In", "maybe", "out" 
 | 8. Spring Modulith: a failing listener | not a candidate | | before the review | Events (Spring Modulith) |
 | 9. Renames after events are stored | out | | before the review | Events (Spring Modulith) |
 
-Minutes used by the cases marked "in": 21 of 45. The cases marked "maybe" would add 19. Opening and closing are not counted yet.
+Minutes used by the cases marked "in": 25 of 45. The cases marked "maybe" would add 15. Opening and closing are not counted yet.
 
 Every estimate was lowered by one minute on 22 December 2026, because earlier estimates of stage time ran at least a minute too long for each part. The figures stay rough until there is spoken text to time.
 
-The cases marked "in", by topic: Database 14 minutes (cases 15, 24 and 3), Scheduling 4 (case 13), Kafka 3 (case 30).
+The cases marked "in", by topic: Database 14 minutes (cases 15, 24 and 3), Scheduling 4 (case 13), Async 4 (case 11), Kafka 3 (case 30).
 
 ## Notes per decision
 
@@ -109,13 +109,26 @@ Evidence that the single thread is known: [Does spring @Scheduled annotated meth
 
 Not tested: a job with a cron trigger under virtual threads, a real network call without a timeout, and a hang longer than two seconds.
 
-### Case 11: maybe
+### Case 11: in, with both halves
 
-- **Likely in production: high** for the `void` half: any application that sends mail with `@Async`, on a day the mail server is down. **Medium** for the `Future` half, which needs a method that returns a `Future` and a caller that ignores it.
+First rated on 22 December 2026 under the old rule, as a maybe. Decided again on 26 December 2026 under the new rule: in, with both halves, about 4 minutes.
+
+- **Most teams have it: high, among teams that use `@Async`.** About 91% of 121,344 files with `@Async` have no `AsyncUncaughtExceptionHandler`, as counted below. The bad day for the `void` half is any day the mail server is down. The `Future` half also needs a method that returns a `Future` and a caller that ignores it.
 - **Damage: high.** A message never goes out (`failureInAnAsyncVoidMethodNeverReachesTheCallerAndIsOnlyLogged`). With a `Future` nobody reads, there is not even a log line (`failureInAnAsyncMethodThatReturnsAFutureIsNotEvenLoggedWhenNobodyReadsTheFuture`).
 - **Known to the audience: high** for the `void` half, **medium** for the `Future` half. That an unread `Future` hides its exception is general Java knowledge.
 
-Why it is a maybe: the audience knows the `void` half. The part that may be new is small: an `AsyncUncaughtExceptionHandler` of your own is never called for a method that returns a `Future` (`ownHandlerIsNeverToldAboutTheFailureInTheMethodThatReturnsAFuture`). Shown with only the `Future` half, it would take about 2 minutes.
+Why it was a maybe: the audience knows the `void` half.
+
+Why it is in now: under the new rule, "the audience knows it" no longer keeps a common case out. The `void` half is the one most teams have. The `Future` half is the part that may be new: changing `void` to a `Future` removes the only log line, and an `AsyncUncaughtExceptionHandler` of your own is never called for it (`ownHandlerIsNeverToldAboutTheFailureInTheMethodThatReturnsAFuture`).
+
+Where it would go in the sequence. This is Claude's suggestion: next to case 13, because both are about work that runs away from the caller.
+
+Where it is weak:
+
+- The README calls it "a consequence of your own design": the work was moved to another thread. Only where the failure then goes is a framework default.
+- The `void` half leaves one ERROR line, so an alert on the log can catch it. The `Future` half leaves nothing.
+
+Not tested: a retry, and what a handler of your own should do with the failure.
 
 ### Case 14: maybe, leaning towards out
 
@@ -189,7 +202,7 @@ What it changes:
 
 - A case is rated first by one question: do you have this unless you did something about it?
 - "The audience does not already know it" no longer keeps a common case out.
-- Cases 11, 14 and 6 are "maybe" mainly because the audience knows them. They were rated under the old rule and have not been looked at again.
+- Cases 11, 14 and 6 became "maybe" mainly because the audience knows them. They were rated under the old rule. Case 11 was looked at again on 26 December 2026 and is in. Cases 14 and 6 have not been looked at again.
 
 Shares of public files on GitHub that keep the default, counted on 22 December 2026. They are rough: files and not projects, and one configuration file serves many classes, so the shares are too high. They separate common from rare, no more.
 
@@ -237,7 +250,7 @@ The Kafka part of the talk would then be about 5 minutes.
 Why it is a maybe and not in:
 
 - In the short form the tests make the send fail in one way only: the broker refuses a record that is too large for the topic. A broker outage in that form is not tested.
-- It competes for the remaining minutes with cases 11 and 19, which reach more of the room. It is to be decided together with them.
+- It competes for the remaining minutes with case 19, which reaches more of the room. It is to be decided together with it. Case 11 was part of this comparison until it went in, later on the same day.
 
 Why not as a case of its own, which would take about 4 minutes:
 
