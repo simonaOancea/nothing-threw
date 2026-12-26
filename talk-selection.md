@@ -1,6 +1,6 @@
 # Which cases go into the talk
 
-The project has 29 cases, and seven more about Kafka (30 to 36) on the `kafka-cases` branch. The talk can show six or seven. This file records the choice, one decision at a time.
+The project has 36 cases. Cases 30 to 36 are about Kafka. They were built on the `kafka-cases` branch, which was merged into `main` on 22 December 2026. The talk can show six or seven. This file records the choice, one decision at a time.
 
 A case earns a place by these tests, in this order:
 
@@ -203,7 +203,7 @@ Shares of public files on GitHub that keep the default, counted on 22 December 2
 
 ### Case 30: in
 
-The first case decided under the new rule. It is on the `kafka-cases` branch.
+The first case decided under the new rule. It was built on the `kafka-cases` branch, which was merged into `main` on 22 December 2026.
 
 - **Most teams have it: high, among teams that use Kafka.** You have it unless you defined an error handler. How many Spring teams use Kafka at all is not counted.
 - **Damage: high.** After ten attempts the record is logged, the consumer group's offset moves past it, and the work for it never happens (`afterTenFailedAttemptsTheRecordIsLoggedAndTheGroupsOffsetMovesPastIt`). A restart does not bring it back (`whenTheWarehouseIsBackNobodyTriesTheSkippedRecordAgain_notEvenAfterTheListenerRestarts`).
